@@ -1,6 +1,7 @@
 (() => {
   'use strict';
 
+  const APP_VERSION = 'v1.2.0';
   const CDN_BASE = 'https://cdn.metatft.com/file/metatft';
   const STORAGE_FAVS = 'tft_quick_favs_v1';
   const STORAGE_PREFS = 'tft_quick_prefs_v1';
@@ -1885,6 +1886,7 @@
   function openDataModal() {
     const meta = state.bundle?.meta || {};
     $('modalStatusBox').innerHTML = `
+      <div><strong>App 版本：</strong>${esc(APP_VERSION)}</div>
       <div><strong>目前來源：</strong>${esc(meta.source || '-')}</div>
       <div><strong>版本 / Set：</strong>${esc(meta.tftSet || '-')}</div>
       <div><strong>統計段位：</strong>${esc(meta.rank || '-')}</div>
@@ -2463,12 +2465,22 @@
 
   // Register Service Worker for PWA (relative path works on GitHub Pages subpaths too)
   if ('serviceWorker' in navigator) {
+    let swReloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (swReloading) return;
+      swReloading = true;
+      window.location.reload();
+    });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+        reg.update().catch(() => {});
+      }).catch(() => {});
     });
   }
 
   // Boot
+  const verEl = $('appVersionBadge');
+  if (verEl) verEl.textContent = APP_VERSION;
   loadPrefs();
   bindEvents();
   loadBundle({ force: false });
