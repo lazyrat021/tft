@@ -355,6 +355,12 @@ a:hover {
   margin-right: 2px;
 }
 
+.elo-divider {
+  color: var(--border-strong);
+  margin: 0 2px;
+  user-select: none;
+}
+
 .chip {
   background: var(--bg-card);
   color: var(--text-muted);

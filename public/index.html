@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./css/styles.css?v=1.3.0" />
+  <link rel="stylesheet" href="./css/styles.css?v=1.4.0" />
 </head>
 <body>
   <header class="topbar">
@@ -19,7 +19,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1>TFT Quick Comps</h1>
-            <span id="appVersionBadge" class="pill pill-ver" title="目前 App 版本">v1.3.0</span>
+            <span id="appVersionBadge" class="pill pill-ver" title="目前 App 版本">v1.4.0</span>
             <span id="setBadge" class="pill pill-set">Set --</span>
             <span id="sourceBadge" class="pill pill-loading" title="資料來源狀態">載入中...</span>
           </div>
@@ -46,13 +46,23 @@
       </div>
 
       <div class="header-actions">
-        <select id="rankSelect" class="ctrl-select" title="選擇統計段位（預設白金+，與 MetaTFT 一致）">
-          <option value="platinum" selected>白金+ (Platinum+)</option>
-          <option value="emerald">翡翠+ (Emerald+)</option>
-          <option value="diamond">鑽石+ (Diamond+)</option>
-          <option value="master">大師+ (Master+)</option>
-          <option value="challenger">菁英 (Challenger)</option>
-          <option value="all">全段位 (All)</option>
+        <select id="rankSelect" class="ctrl-select" title="選擇統計段位 (Elo)">
+          <optgroup label="以上段位 (Elo+)">
+            <option value="platinum" selected>白金+ (Plat+)</option>
+            <option value="emerald">翡翠+ (Emerald+)</option>
+            <option value="diamond">鑽石+ (Dia+)</option>
+            <option value="master">大師+ (Master+)</option>
+            <option value="grandmaster">宗師+ (GM+)</option>
+            <option value="challenger">菁英 (Challenger)</option>
+            <option value="all">全段位 (All)</option>
+          </optgroup>
+          <optgroup label="單一段位 (Exact Elo)">
+            <option value="gold_only">僅金牌 (Gold)</option>
+            <option value="platinum_only">僅白金 (Plat)</option>
+            <option value="emerald_only">僅翡翠 (Emerald)</option>
+            <option value="diamond_only">僅鑽石 (Dia)</option>
+            <option value="master_only">僅大師 (Master)</option>
+          </optgroup>
         </select>
 
         <select id="daysSelect" class="ctrl-select" title="選擇統計天數（預設過去 3 天，與 MetaTFT 一致）">
@@ -80,6 +90,23 @@
     <!-- ==================== COMPS VIEW ==================== -->
     <section id="compsView" class="view-section">
       <div class="filter-panel">
+        <div class="filter-row">
+          <div class="filter-group" role="group" aria-label="段位快速切換">
+            <span class="filter-label">段位 (Elo)</span>
+            <button class="chip active" data-elo="platinum" type="button">白金+</button>
+            <button class="chip" data-elo="emerald" type="button">翡翠+</button>
+            <button class="chip" data-elo="diamond" type="button">鑽石+</button>
+            <button class="chip" data-elo="master" type="button">大師+</button>
+            <button class="chip" data-elo="grandmaster" type="button">宗師+</button>
+            <button class="chip" data-elo="challenger" type="button">菁英</button>
+            <span class="elo-divider" aria-hidden="true">|</span>
+            <button class="chip" data-elo="platinum_only" type="button">僅白金</button>
+            <button class="chip" data-elo="emerald_only" type="button">僅翡翠</button>
+            <button class="chip" data-elo="diamond_only" type="button">僅鑽石</button>
+            <button class="chip" data-elo="gold_only" type="button">僅金牌</button>
+          </div>
+        </div>
+
         <div class="filter-row">
           <div class="filter-group" role="group" aria-label="強度分級篩選">
             <span class="filter-label">強度</span>
@@ -332,6 +359,6 @@
     </div>
   </div>
 
-  <script src="./js/app.js?v=1.3.0" defer></script>
+  <script src="./js/app.js?v=1.4.0" defer></script>
 </body>
 </html>

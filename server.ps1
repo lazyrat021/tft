@@ -406,13 +406,19 @@ function Normalize-CompsPayload($CompsDataObj, $StatsObj, $UnitItemsObj, $Augmen
 
 function Get-SafeRankParam([string]$RankKey) {
   switch ($RankKey) {
-    'platinum'   { return @{ key = 'platinum';   query = 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM'; label = '白金+ (Platinum+)' } }
-    'challenger' { return @{ key = 'challenger'; query = 'CHALLENGER'; label = '菁英 (Challenger)' } }
-    'master'     { return @{ key = 'master';     query = 'CHALLENGER,GRANDMASTER,MASTER'; label = '大師+ (Master+)' } }
-    'diamond'    { return @{ key = 'diamond';    query = 'CHALLENGER,DIAMOND,GRANDMASTER,MASTER'; label = '鑽石+ (Diamond+)' } }
-    'emerald'    { return @{ key = 'emerald';    query = 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER'; label = '翡翠+ (Emerald+)' } }
-    'all'        { return @{ key = 'all';        query = 'BRONZE,CHALLENGER,DIAMOND,EMERALD,GOLD,GRANDMASTER,IRON,MASTER,PLATINUM,SILVER'; label = '全段位 (All)' } }
-    default      { return @{ key = 'platinum';   query = 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM'; label = '白金+ (Platinum+)' } }
+    'platinum'      { return @{ key = 'platinum';      query = 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM'; label = '白金+ (Plat+)' } }
+    'emerald'       { return @{ key = 'emerald';       query = 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER'; label = '翡翠+ (Emerald+)' } }
+    'diamond'       { return @{ key = 'diamond';       query = 'CHALLENGER,DIAMOND,GRANDMASTER,MASTER'; label = '鑽石+ (Dia+)' } }
+    'master'        { return @{ key = 'master';        query = 'CHALLENGER,GRANDMASTER,MASTER'; label = '大師+ (Master+)' } }
+    'grandmaster'   { return @{ key = 'grandmaster';   query = 'CHALLENGER,GRANDMASTER'; label = '宗師+ (GM+)' } }
+    'challenger'    { return @{ key = 'challenger';    query = 'CHALLENGER'; label = '菁英 (Challenger)' } }
+    'all'           { return @{ key = 'all';           query = 'BRONZE,CHALLENGER,DIAMOND,EMERALD,GOLD,GRANDMASTER,IRON,MASTER,PLATINUM,SILVER'; label = '全段位 (All)' } }
+    'gold_only'     { return @{ key = 'gold_only';     query = 'GOLD'; label = '僅金牌 (Gold)' } }
+    'platinum_only' { return @{ key = 'platinum_only'; query = 'PLATINUM'; label = '僅白金 (Plat)' } }
+    'emerald_only'  { return @{ key = 'emerald_only';  query = 'EMERALD'; label = '僅翡翠 (Emerald)' } }
+    'diamond_only'  { return @{ key = 'diamond_only';  query = 'DIAMOND'; label = '僅鑽石 (Dia)' } }
+    'master_only'   { return @{ key = 'master_only';   query = 'MASTER'; label = '僅大師 (Master)' } }
+    default         { return @{ key = 'platinum';      query = 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM'; label = '白金+ (Plat+)' } }
   }
 }
 

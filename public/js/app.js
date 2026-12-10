@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v1.3.0';
+  const APP_VERSION = 'v1.4.0';
   const CDN_BASE = 'https://cdn.metatft.com/file/metatft';
   const STORAGE_FAVS = 'tft_quick_favs_v1';
   const STORAGE_PREFS = 'tft_quick_prefs_v2';
@@ -28,12 +28,18 @@
   const AUG_TIER_ORDER = { S: 0, A: 1, B: 2, C: 3, D: 4 };
 
   const RANK_CONFIG = {
-    platinum:   { query: 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM', label: '白金+ (Platinum+)' },
-    emerald:    { query: 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER', label: '翡翠+ (Emerald+)' },
-    diamond:    { query: 'CHALLENGER,DIAMOND,GRANDMASTER,MASTER', label: '鑽石+ (Diamond+)' },
-    master:     { query: 'CHALLENGER,GRANDMASTER,MASTER', label: '大師+ (Master+)' },
-    challenger: { query: 'CHALLENGER', label: '菁英 (Challenger)' },
-    all:        { query: 'BRONZE,CHALLENGER,DIAMOND,EMERALD,GOLD,GRANDMASTER,IRON,MASTER,PLATINUM,SILVER', label: '全段位 (All)' }
+    platinum:      { query: 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM', label: '白金+ (Plat+)' },
+    emerald:       { query: 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER', label: '翡翠+ (Emerald+)' },
+    diamond:       { query: 'CHALLENGER,DIAMOND,GRANDMASTER,MASTER', label: '鑽石+ (Dia+)' },
+    master:        { query: 'CHALLENGER,GRANDMASTER,MASTER', label: '大師+ (Master+)' },
+    grandmaster:   { query: 'CHALLENGER,GRANDMASTER', label: '宗師+ (GM+)' },
+    challenger:    { query: 'CHALLENGER', label: '菁英 (Challenger)' },
+    all:           { query: 'BRONZE,CHALLENGER,DIAMOND,EMERALD,GOLD,GRANDMASTER,IRON,MASTER,PLATINUM,SILVER', label: '全段位 (All)' },
+    gold_only:     { query: 'GOLD', label: '僅金牌 (Gold)' },
+    platinum_only: { query: 'PLATINUM', label: '僅白金 (Plat)' },
+    emerald_only:  { query: 'EMERALD', label: '僅翡翠 (Emerald)' },
+    diamond_only:  { query: 'DIAMOND', label: '僅鑽石 (Dia)' },
+    master_only:   { query: 'MASTER', label: '僅大師 (Master)' }
   };
 
   // Common TFT item abbreviations for ultra-fast search
@@ -169,6 +175,7 @@
       if (typeof p.hideConditional === 'boolean') state.hideConditional = p.hideConditional;
     } catch {}
     $('rankSelect').value = state.rank;
+    document.querySelectorAll('[data-elo]').forEach((b) => b.classList.toggle('active', b.dataset.elo === state.rank));
     $('daysSelect').value = String(state.days);
     $('langSelect').value = state.lang;
     $('sortSelect').value = state.sort;
@@ -2049,10 +2056,23 @@
     });
 
     // Rank, Days, Language, Sort & Conditional toggle
-    $('rankSelect').addEventListener('change', (e) => {
-      state.rank = e.target.value;
+    function setRankElo(newRank) {
+      if (!RANK_CONFIG[newRank]) return;
+      state.rank = newRank;
+      $('rankSelect').value = newRank;
+      document.querySelectorAll('[data-elo]').forEach((b) => b.classList.toggle('active', b.dataset.elo === newRank));
       savePrefs();
       loadBundle({ force: false });
+    }
+
+    $('rankSelect').addEventListener('change', (e) => {
+      setRankElo(e.target.value);
+    });
+
+    document.querySelectorAll('[data-elo]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setRankElo(btn.dataset.elo);
+      });
     });
 
     $('daysSelect').addEventListener('change', (e) => {
