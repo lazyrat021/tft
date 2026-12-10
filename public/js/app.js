@@ -55,6 +55,46 @@
     DA_SteadfastHeart: 'heart 堅定'
   };
 
+  const CORE_ITEM_CATEGORIES = {
+    DA_InfinityEdge: 'AD',
+    DA_LastWhisper: 'AD',
+    DA_Deathblade: 'AD',
+    DA_GiantSlayer: 'AD',
+    DA_GuinsoosRageblade: 'AD',
+    DA_Bloodthirster: 'AD',
+    DA_EdgeOfNight: 'AD',
+    DA_SteraksGage: 'AD',
+    DA_TitansResolve: 'AD',
+    DA_KrakensFury: 'AD',
+    DA_StrikersFlail: 'AD',
+    DA_RedBuff: 'AD',
+    DA_JeweledGauntlet: 'AP',
+    DA_RabadonsDeathcap: 'AP',
+    DA_SpearOfShojin: 'AP',
+    DA_BlueBuff: 'AP',
+    DA_NashorsTooth: 'AP',
+    DA_ArchangelsStaff: 'AP',
+    DA_HextechGunblade: 'AP',
+    DA_Morellonomicon: 'AP',
+    DA_VoidStaff: 'AP',
+    DA_IonicSpark: 'AP',
+    DA_GargoyleStoneplate: 'TANK',
+    DA_WarmogsArmor: 'TANK',
+    DA_SunfireCape: 'TANK',
+    DA_BrambleVest: 'TANK',
+    DA_DragonsClaw: 'TANK',
+    DA_ProtectorsVow: 'TANK',
+    DA_SpiritVisage: 'TANK',
+    DA_SteadfastHeart: 'TANK',
+    DA_Crownguard: 'TANK',
+    DA_Evenshroud: 'TANK',
+    DA_AdaptiveHelm: 'TANK',
+    DA_HandOfJustice: 'UTIL',
+    DA_Quicksilver: 'UTIL',
+    DA_ThiefsGloves: 'UTIL',
+    DA_Guardbreaker: 'UTIL'
+  };
+
   const state = {
     bundle: null,
     tab: 'comps',
@@ -64,11 +104,17 @@
     tier: 'ALL',
     levelling: 'ALL',
     sort: 'tier',
+    prevSortBeforeMatch: 'tier',
     compact: false,
     onlyMatching: false,
     expandedIds: new Set(),
     favorites: new Set(),
-    selectedComponents: {}, // { apiName: count }
+    lookupMode: 'core', // 'core' | 'emblem'
+    coreCategory: 'ALL', // 'ALL' | 'AD' | 'AP' | 'TANK' | 'UTIL'
+    pickerFilter: '',
+    selectedCoreItems: new Set(),
+    selectedEmblems: {}, // { emblemApiName: count }
+    emblemTraitMap: new Map(), // emblemApiName -> traitApiName
     selectedBaseComponent: '',
     selectedRecipeItem: '',
     selectedCost: 'ALL',
@@ -212,42 +258,185 @@
     showToast._timer = setTimeout(() => t.classList.add('hidden'), 2400);
   }
 
-  // ==================== CRAFTABLE ITEMS ENGINE ====================
-  function getCraftableItems() {
-    const counts = state.selectedComponents;
-    const totalSelected = Object.values(counts).reduce((a, b) => a + b, 0);
-    if (totalSelected === 0 || !state.bundle?.lookup?.items) return new Set();
+  // ==================== CORE ITEMS & TRAIT EMBLEMS MATCHING ENGINE ====================
+  function buildEmblemTraitMap() {
+    state.emblemTraitMap = new Map();
+    const items = Object.values(state.bundle?.lookup?.items || {});
+    const traits = Object.values(state.bundle?.lookup?.traits || {});
+    const traitByLower = new Map(traits.map((t) => [t.apiName.toLowerCase(), t.apiName]));
 
-    const craftable = new Set();
-    const items = Object.values(state.bundle.lookup.items);
     for (const it of items) {
-      if (!it.composition || it.composition.length !== 2) continue;
-      const [a, b] = it.composition;
-      if (a === b) {
-        if ((counts[a] || 0) >= 2) craftable.add(it.apiName);
-      } else {
-        if ((counts[a] || 0) >= 1 && (counts[b] || 0) >= 1) craftable.add(it.apiName);
+      if (!isEmblemItem(it)) continue;
+      const cand = it.apiName.replace(/_Emblem$/i, '').toLowerCase();
+      let matched = traitByLower.get(cand);
+      if (!matched) {
+        const cleanZh = (it.name || '').replace(/徽章|紋章/g, '').trim().toLowerCase();
+        const cleanEn = (it.en_name || '').replace(/\s*Emblem$/i, '').trim().toLowerCase();
+        const found = traits.find((t) =>
+          (t.name && t.name.toLowerCase() === cleanZh) ||
+          (t.en_name && t.en_name.toLowerCase() === cleanEn)
+        );
+        if (found) matched = found.apiName;
       }
+      if (matched) state.emblemTraitMap.set(it.apiName, matched);
     }
-    return craftable;
   }
 
-  function getSelectedComponentCount() {
-    return Object.values(state.selectedComponents).reduce((a, b) => a + b, 0);
+  function isEmblemItem(it) {
+    if (!it) return false;
+    return /Emblem/i.test(it.apiName || '') || /徽章|紋章/.test(it.name || '');
   }
 
-  function compCraftMatchCount(comp, craftableSet) {
-    if (craftableSet.size === 0) return 0;
-    const matched = new Set();
+  function getCoreItemsList() {
+    const items = Object.values(state.bundle?.lookup?.items || {});
+    return items
+      .filter((it) =>
+        it.composition &&
+        it.composition.length === 2 &&
+        !isEmblemItem(it) &&
+        !/Tacticians/i.test(it.apiName)
+      )
+      .sort((a, b) => {
+        const catOrder = { AD: 0, AP: 1, TANK: 2, UTIL: 3 };
+        const ca = catOrder[CORE_ITEM_CATEGORIES[a.apiName] || 'UTIL'] ?? 3;
+        const cb = catOrder[CORE_ITEM_CATEGORIES[b.apiName] || 'UTIL'] ?? 3;
+        if (ca !== cb) return ca - cb;
+        return (a.name || a.apiName).localeCompare(b.name || b.apiName, 'zh-Hant');
+      });
+  }
+
+  function getEmblemItemsList() {
+    const items = Object.values(state.bundle?.lookup?.items || {});
+    return items
+      .filter((it) => isEmblemItem(it))
+      .sort((a, b) => {
+        const craftA = (a.composition && a.composition.length === 2) ? 0 : 1;
+        const craftB = (b.composition && b.composition.length === 2) ? 0 : 1;
+        if (craftA !== craftB) return craftA - craftB;
+        return (a.name || a.apiName).localeCompare(b.name || b.apiName, 'zh-Hant');
+      });
+  }
+
+  function getSelectedEmblemCount() {
+    return Object.values(state.selectedEmblems).reduce((a, b) => a + b, 0);
+  }
+
+  function hasAnyLookupFilter() {
+    return state.selectedCoreItems.size > 0 || getSelectedEmblemCount() > 0;
+  }
+
+  function syncAutoMatchSort(hadBefore) {
+    const hasNow = hasAnyLookupFilter();
+    if (!hadBefore && hasNow && state.sort !== 'match') {
+      state.prevSortBeforeMatch = state.sort;
+      state.sort = 'match';
+      $('sortSelect').value = 'match';
+    } else if (hadBefore && !hasNow && state.sort === 'match') {
+      state.sort = state.prevSortBeforeMatch || 'tier';
+      $('sortSelect').value = state.sort;
+    }
+  }
+
+  function evaluateCompFit(comp) {
+    const coreTotal = state.selectedCoreItems.size;
+    const emblemEntries = Object.entries(state.selectedEmblems).filter(([, cnt]) => cnt > 0);
+    const emblemTotal = emblemEntries.reduce((sum, [, cnt]) => sum + cnt, 0);
+
+    if (coreTotal === 0 && emblemTotal === 0) {
+      return {
+        score: 0,
+        coreMatched: 0,
+        coreTotal: 0,
+        emblemMatched: 0,
+        emblemTotal: 0,
+        matchedItems: new Set(),
+        matchedTraits: new Set(),
+        matchedTraitLabels: []
+      };
+    }
+
+    const buildItems = new Set();
     for (const b of (comp.builds || [])) {
-      for (const it of (b.items || [])) {
-        if (craftableSet.has(it)) matched.add(it);
+      for (const iApi of (b.items || [])) buildItems.add(iApi);
+    }
+    const topItemSet = new Set((comp.topItems || []).map((ti) => ti.itemName));
+
+    let coreScore = 0;
+    let coreMatched = 0;
+    const matchedItems = new Set();
+    for (const iApi of state.selectedCoreItems) {
+      if (buildItems.has(iApi)) {
+        coreScore += 3.2;
+        coreMatched += 1;
+        matchedItems.add(iApi);
+      } else if (topItemSet.has(iApi)) {
+        coreScore += 1.8;
+        coreMatched += 1;
+        matchedItems.add(iApi);
       }
     }
-    for (const ti of (comp.topItems || []).slice(0, 6)) {
-      if (craftableSet.has(ti.itemName)) matched.add(ti.itemName);
+
+    // Trait & Emblem matching
+    const compTraitMap = new Map((comp.traits || []).map((t) => [t.apiName, t.tier || 1]));
+    const primaryTraitSet = new Set((comp.nameParts || []).filter((p) => p.type === 'trait').map((p) => p.name));
+    const unitTraitCounts = new Map();
+    for (const uApi of (comp.units || [])) {
+      const u = getUnit(uApi);
+      for (const tApi of (u.traits || [])) {
+        unitTraitCounts.set(tApi, (unitTraitCounts.get(tApi) || 0) + 1);
+      }
     }
-    return matched.size;
+
+    let emblemScore = 0;
+    let emblemMatched = 0;
+    const matchedTraits = new Set();
+    const matchedTraitLabels = [];
+
+    for (const [eApi, qty] of emblemEntries) {
+      const tApi = state.emblemTraitMap.get(eApi);
+      const hasEmblemInMeta = buildItems.has(eApi) || topItemSet.has(eApi);
+      const activeTier = tApi ? (compTraitMap.get(tApi) || 0) : 0;
+      const unitHits = tApi ? (unitTraitCounts.get(tApi) || 0) : 0;
+
+      let perEmblem = 0;
+      if (activeTier > 0) {
+        perEmblem += 4.5 + Math.min(activeTier, 4) * 0.45;
+        if (primaryTraitSet.has(tApi)) perEmblem += 1.6;
+      } else if (unitHits > 0) {
+        perEmblem += 1.8 + Math.min(unitHits, 3) * 0.35;
+      }
+      if (hasEmblemInMeta) {
+        perEmblem += 3.5;
+        matchedItems.add(eApi);
+      }
+
+      if (perEmblem > 0) {
+        emblemScore += perEmblem * qty;
+        emblemMatched += qty;
+        if (tApi) {
+          matchedTraits.add(tApi);
+          matchedTraitLabels.push(labelOf(getTrait(tApi)));
+        } else {
+          matchedTraitLabels.push(labelOf(getItem(eApi)).replace(/徽章|紋章|\s*Emblem/gi, ''));
+        }
+      }
+    }
+
+    // Extra synergy bonus when multiple chosen emblems fit together
+    if (emblemTotal >= 2 && emblemMatched === emblemTotal) {
+      emblemScore += 3.0;
+    }
+
+    return {
+      score: Math.round((coreScore + emblemScore) * 100) / 100,
+      coreMatched,
+      coreTotal,
+      emblemMatched,
+      emblemTotal,
+      matchedItems,
+      matchedTraits,
+      matchedTraitLabels
+    };
   }
 
   // ==================== CLIENT-SIDE DIRECT METATFT FETCHER ====================
@@ -585,9 +774,10 @@
     }
 
     state.bundle = data;
+    buildEmblemTraitMap();
     buildSearchIndex();
     updateHeaderMeta(clientFallbackNote);
-    renderComponentPicker();
+    renderLookupPickers();
     renderComps();
     initItemsViewIfNeeded();
     if (state.tab === 'items') renderItemsView();
@@ -661,7 +851,7 @@
     }
   }
 
-  // ==================== COMPONENT PICKER ====================
+  // ==================== CORE ITEMS & EMBLEMS PICKERS ====================
   function getStandardComponents() {
     const list = state.bundle?.lookup?.components || [];
     // Sort standard 8 first, then Spatula / FryingPan
@@ -673,42 +863,112 @@
     });
   }
 
-  function renderComponentPicker() {
-    const comps = getStandardComponents();
-    const container = $('componentPicker');
-    container.innerHTML = comps.map((api) => {
-      const it = getItem(api);
-      const cnt = state.selectedComponents[api] || 0;
-      return `
-        <button class="comp-item-btn ${cnt > 0 ? 'selected' : ''}"
-                data-comp-api="${esc(api)}"
-                data-tip-item="${esc(api)}"
-                type="button">
-          <img src="${itemIconUrl(api)}" alt="${esc(it.name)}" loading="lazy" />
-          <span>${esc(labelOf(it))}</span>
-          ${cnt > 0 ? `<span class="comp-count-badge">${cnt}</span>` : ''}
-        </button>
-      `;
-    }).join('');
+  function renderLookupPickers() {
+    const coreCount = state.selectedCoreItems.size;
+    const emblemCount = getSelectedEmblemCount();
+    const totalSelected = coreCount + emblemCount;
 
-    const total = getSelectedComponentCount();
-    $('clearComponentsBtn').classList.toggle('hidden', total === 0);
+    const coreBadge = $('coreCountBadge');
+    coreBadge.textContent = String(coreCount);
+    coreBadge.classList.toggle('hidden', coreCount === 0);
 
-    const craftable = getCraftableItems();
-    const strip = $('craftableStrip');
-    if (craftable.size > 0) {
-      strip.classList.remove('hidden');
-      $('craftableIcons').innerHTML = [...craftable].map((api) => {
+    const embBadge = $('emblemCountBadge');
+    embBadge.textContent = String(emblemCount);
+    embBadge.classList.toggle('hidden', emblemCount === 0);
+
+    $('clearLookupBtn').classList.toggle('hidden', totalSelected === 0);
+    $('coreCategoryChips').classList.toggle('hidden', state.lookupMode !== 'core');
+    $('coreItemPicker').classList.toggle('hidden', state.lookupMode !== 'core');
+    $('emblemPicker').classList.toggle('hidden', state.lookupMode !== 'emblem');
+
+    // Selected tray
+    const tray = $('selectedTray');
+    if (totalSelected > 0) {
+      tray.classList.remove('hidden');
+      const chips = [];
+      for (const api of state.selectedCoreItems) {
         const it = getItem(api);
-        return `
-          <span class="craftable-icon-chip" data-tip-item="${esc(api)}" data-filter-text="${esc(it.name)}">
-            <img src="${itemIconUrl(api)}" alt="${esc(it.name)}" loading="lazy" />
+        chips.push(`
+          <button class="craftable-icon-chip selected-chip-core" data-remove-core="${esc(api)}" data-tip-item="${esc(api)}" type="button" title="點擊移除">
+            <img src="${itemIconUrl(api)}" alt="${esc(it.name)}" />
             <span>${esc(labelOf(it))}</span>
-          </span>
-        `;
-      }).join('');
+            <span class="selected-chip-x">✕</span>
+          </button>
+        `);
+      }
+      for (const [api, cnt] of Object.entries(state.selectedEmblems)) {
+        if (!cnt) continue;
+        const it = getItem(api);
+        chips.push(`
+          <button class="craftable-icon-chip selected-chip-emblem" data-remove-emblem="${esc(api)}" data-tip-item="${esc(api)}" type="button" title="點擊移除">
+            <img src="${itemIconUrl(api)}" alt="${esc(it.name)}" />
+            <span>${esc(labelOf(it))}${cnt > 1 ? ` ×${cnt}` : ''}</span>
+            <span class="selected-chip-x">✕</span>
+          </button>
+        `);
+      }
+      $('selectedTrayChips').innerHTML = chips.join('');
     } else {
-      strip.classList.add('hidden');
+      tray.classList.add('hidden');
+    }
+
+    const pf = state.pickerFilter.trim().toLowerCase();
+
+    // Render Core Items Picker
+    if (state.lookupMode === 'core') {
+      const coreItems = getCoreItemsList().filter((it) => {
+        if (state.coreCategory !== 'ALL') {
+          const cat = CORE_ITEM_CATEGORIES[it.apiName] || 'UTIL';
+          if (cat !== state.coreCategory) return false;
+        }
+        if (pf) {
+          const hay = `${it.name} ${it.en_name} ${ITEM_ALIASES[it.apiName] || ''}`.toLowerCase();
+          if (!hay.includes(pf)) return false;
+        }
+        return true;
+      });
+
+      $('coreItemPicker').innerHTML = coreItems.map((it) => {
+        const sel = state.selectedCoreItems.has(it.apiName);
+        return `
+          <button class="comp-item-btn ${sel ? 'selected' : ''}"
+                  data-core-api="${esc(it.apiName)}"
+                  data-tip-item="${esc(it.apiName)}"
+                  type="button">
+            <img src="${itemIconUrl(it.apiName)}" alt="${esc(it.name)}" loading="lazy" />
+            <span>${esc(labelOf(it))}</span>
+            ${sel ? '<span class="comp-count-badge">✓</span>' : ''}
+          </button>
+        `;
+      }).join('') || '<span class="muted">找不到符合的核心裝備</span>';
+    } else {
+      // Render Trait Emblems Picker
+      const emblems = getEmblemItemsList().filter((it) => {
+        if (pf) {
+          const tApi = state.emblemTraitMap.get(it.apiName);
+          const tr = tApi ? getTrait(tApi) : null;
+          const hay = `${it.name} ${it.en_name} ${tr?.name || ''} ${tr?.en_name || ''}`.toLowerCase();
+          if (!hay.includes(pf)) return false;
+        }
+        return true;
+      });
+
+      $('emblemPicker').innerHTML = emblems.map((it) => {
+        const cnt = state.selectedEmblems[it.apiName] || 0;
+        const tApi = state.emblemTraitMap.get(it.apiName);
+        const displayName = tApi ? `${labelOf(getTrait(tApi))} 紋章` : labelOf(it);
+        return `
+          <button class="comp-item-btn ${cnt > 0 ? 'emblem-selected' : ''}"
+                  data-emblem-api="${esc(it.apiName)}"
+                  data-tip-item="${esc(it.apiName)}"
+                  type="button"
+                  title="左鍵 +1 / 右鍵 -1">
+            <img src="${itemIconUrl(it.apiName)}" alt="${esc(it.name)}" loading="lazy" />
+            <span>${esc(displayName)}</span>
+            ${cnt > 0 ? `<span class="comp-count-badge">${cnt}</span>` : ''}
+          </button>
+        `;
+      }).join('') || '<span class="muted">找不到符合的特性道具</span>';
     }
   }
 
@@ -717,7 +977,13 @@
     const all = state.bundle?.comps || [];
     const q = state.search.trim().toLowerCase();
     const terms = q ? q.split(/\s+/).filter(Boolean) : [];
-    const craftable = getCraftableItems();
+    const anyLookup = hasAnyLookupFilter();
+
+    const fitCache = new Map();
+    const getFit = (c) => {
+      if (!fitCache.has(c.id)) fitCache.set(c.id, evaluateCompFit(c));
+      return fitCache.get(c.id);
+    };
 
     let list = all.filter((c) => {
       if (state.tier === 'FAV' && !state.favorites.has(c.id)) return false;
@@ -732,8 +998,8 @@
         }
       }
 
-      if (state.onlyMatching && craftable.size > 0) {
-        if (compCraftMatchCount(c, craftable) === 0) return false;
+      if (state.onlyMatching && anyLookup) {
+        if (getFit(c).score <= 0) return false;
       }
 
       if (terms.length > 0) {
@@ -756,9 +1022,9 @@
         case 'pick':
           return (b.stats.pick || 0) - (a.stats.pick || 0);
         case 'match': {
-          const ma = compCraftMatchCount(a, craftable);
-          const mb = compCraftMatchCount(b, craftable);
-          if (mb !== ma) return mb - ma;
+          const fa = getFit(a);
+          const fb = getFit(b);
+          if (fb.score !== fa.score) return fb.score - fa.score;
           return (a.stats.avg || 9) - (b.stats.avg || 9);
         }
         default: {
@@ -770,13 +1036,12 @@
       }
     });
 
-    return list;
+    return { list, fitCache };
   }
 
   function renderComps() {
-    const list = getFilteredComps();
+    const { list, fitCache } = getFilteredComps();
     const total = state.bundle?.comps?.length || 0;
-    const craftable = getCraftableItems();
 
     $('resultsCount').textContent = `顯示 ${list.length} / ${total} 套陣容`;
 
@@ -790,7 +1055,7 @@
       const lev = formatLevelling(comp.levelling);
       const isFav = state.favorites.has(comp.id);
       const isExp = state.expandedIds.has(comp.id);
-      const matchCnt = compCraftMatchCount(comp, craftable);
+      const fit = fitCache.get(comp.id) || evaluateCompFit(comp);
 
       // Map unit -> best 3 items from builds
       const unitBuildMap = new Map();
@@ -825,7 +1090,7 @@
             </div>
             <div class="unit-items-row">
               ${items.map((iApi) => `
-                <img class="mini-item ${craftable.has(iApi) ? 'craftable-glow' : ''}"
+                <img class="mini-item ${fit.matchedItems.has(iApi) ? 'craftable-glow' : ''}"
                      src="${itemIconUrl(iApi)}"
                      alt="${esc(getItem(iApi).name)}"
                      data-tip-item="${esc(iApi)}"
@@ -837,17 +1102,23 @@
         `;
       }).join('');
 
-      // Traits sorted by tier/style descending
+      // Traits sorted by matched-first then tier/style descending
       const traitsHtml = [...(comp.traits || [])]
         .map((t) => {
           const tr = getTrait(t.apiName);
           const eff = (tr.effects || [])[Math.max(0, (t.tier || 1) - 1)] || { minUnits: t.tier, style: 1 };
-          return { apiName: t.apiName, tr, minUnits: eff.minUnits, style: eff.style || 1 };
+          return {
+            apiName: t.apiName,
+            tr,
+            minUnits: eff.minUnits,
+            style: eff.style || 1,
+            matched: fit.matchedTraits.has(t.apiName)
+          };
         })
-        .sort((a, b) => b.style - a.style || b.minUnits - a.minUnits)
+        .sort((a, b) => (b.matched ? 1 : 0) - (a.matched ? 1 : 0) || b.style - a.style || b.minUnits - a.minUnits)
         .slice(0, 7)
         .map((t) => `
-          <span class="trait-pill trait-style-${t.style}" title="${esc(t.tr.name)} (${esc(t.tr.en_name)})">
+          <span class="trait-pill trait-style-${t.style} ${t.matched ? 'emblem-glow' : ''}" title="${esc(t.tr.name)} (${esc(t.tr.en_name)})">
             <img src="${traitIconUrl(t.apiName)}" alt="" loading="lazy" />
             <span>${t.minUnits} ${esc(labelOf(t.tr))}</span>
           </span>
@@ -859,6 +1130,13 @@
       const winStr = `${((s.win || 0) * 100).toFixed(1)}%`;
       const pickStr = `${((s.pick || 0) * 100).toFixed(2)}%`;
 
+      const coreBadgeHtml = fit.coreMatched > 0
+        ? `<span class="tag tag-match">核心裝 ${fit.coreMatched}/${fit.coreTotal}</span>`
+        : '';
+      const emblemBadgeHtml = fit.emblemMatched > 0
+        ? `<span class="tag tag-emblem-match" title="符合特性：${esc(fit.matchedTraitLabels.join('、'))}">特性 ${fit.emblemMatched}/${fit.emblemTotal}${fit.matchedTraitLabels.length ? ` · ${esc(fit.matchedTraitLabels.slice(0, 2).join('/'))}${fit.matchedTraitLabels.length > 2 ? '…' : ''}` : ''}</span>`
+        : '';
+
       return `
         <article class="comp-card ${isExp ? 'expanded' : ''}" data-comp-id="${esc(comp.id)}">
           <div class="comp-summary" data-toggle-comp="${esc(comp.id)}">
@@ -869,7 +1147,8 @@
                 ${title.secondary ? `<div class="comp-subtitle">${esc(title.secondary)}</div>` : ''}
                 <div class="comp-tags">
                   <span class="tag ${lev.cls}">${esc(lev.label)}</span>
-                  ${matchCnt > 0 ? `<span class="tag tag-match">可合 ${matchCnt} 件核心裝</span>` : ''}
+                  ${emblemBadgeHtml}
+                  ${coreBadgeHtml}
                 </div>
               </div>
             </div>
@@ -907,7 +1186,7 @@
             </div>
           </div>
 
-          ${isExp ? renderCompDetails(comp, craftable) : ''}
+          ${isExp ? renderCompDetails(comp, fit.matchedItems) : ''}
         </article>
       `;
     }).join('');
@@ -1341,9 +1620,10 @@
           const normalized = await resp.json();
           localStorage.removeItem(STORAGE_IMPORTED);
           state.bundle = normalized;
+          buildEmblemTraitMap();
           buildSearchIndex();
           updateHeaderMeta();
-          renderComponentPicker();
+          renderLookupPickers();
           renderComps();
           if (state.tab === 'items') renderItemsView();
           $('dataModal').classList.add('hidden');
@@ -1373,9 +1653,10 @@
 
       localStorage.setItem(STORAGE_IMPORTED, JSON.stringify(normalized));
       state.bundle = normalized;
+      buildEmblemTraitMap();
       buildSearchIndex();
       updateHeaderMeta();
-      renderComponentPicker();
+      renderLookupPickers();
       renderComps();
       if (state.tab === 'items') renderItemsView();
       $('dataModal').classList.add('hidden');
@@ -1420,7 +1701,7 @@
 
     // Keyboard shortcuts: '/' focuses search, 'Esc' clears or closes modal
     document.addEventListener('keydown', (e) => {
-      if (e.key === '/' && document.activeElement !== searchInput && document.activeElement.tagName !== 'TEXTAREA') {
+      if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
         e.preventDefault();
         searchInput.focus();
         searchInput.select();
@@ -1443,7 +1724,7 @@
     $('langSelect').addEventListener('change', (e) => {
       state.lang = e.target.value;
       savePrefs();
-      renderComponentPicker();
+      renderLookupPickers();
       renderComps();
       if (state.tab === 'items') renderItemsView();
     });
@@ -1482,40 +1763,90 @@
       });
     });
 
-    // Component picker (left-click +1, right-click -1)
-    $('componentPicker').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-comp-api]');
+    // Lookup mode tabs (Core Items vs Trait Emblems)
+    document.querySelectorAll('[data-lookup-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.lookupMode = btn.dataset.lookupMode;
+        document.querySelectorAll('[data-lookup-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderLookupPickers();
+      });
+    });
+
+    // Core item category chips
+    document.querySelectorAll('[data-core-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.coreCategory = btn.dataset.coreCat;
+        document.querySelectorAll('[data-core-cat]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderLookupPickers();
+      });
+    });
+
+    // Mini filter inside picker
+    $('pickerFilterInput').addEventListener('input', (e) => {
+      state.pickerFilter = e.target.value;
+      renderLookupPickers();
+    });
+
+    // Core Item Picker (click toggles ON/OFF)
+    $('coreItemPicker').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-core-api]');
       if (!btn) return;
-      const api = btn.dataset.compApi;
-      const cur = state.selectedComponents[api] || 0;
-      state.selectedComponents[api] = cur >= 3 ? 0 : cur + 1;
-      if (state.selectedComponents[api] === 0) delete state.selectedComponents[api];
-      renderComponentPicker();
-      if (getCraftableItems().size > 0 && state.sort === 'tier') {
-        // Keep current sort unless user switches, but live badges update immediately
-      }
+      const hadBefore = hasAnyLookupFilter();
+      const api = btn.dataset.coreApi;
+      if (state.selectedCoreItems.has(api)) state.selectedCoreItems.delete(api);
+      else state.selectedCoreItems.add(api);
+      syncAutoMatchSort(hadBefore);
+      renderLookupPickers();
       renderComps();
     });
 
-    $('componentPicker').addEventListener('contextmenu', (e) => {
-      const btn = e.target.closest('[data-comp-api]');
+    // Trait Emblem Picker (left-click +1 up to 3, right-click -1)
+    $('emblemPicker').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-emblem-api]');
+      if (!btn) return;
+      const hadBefore = hasAnyLookupFilter();
+      const api = btn.dataset.emblemApi;
+      const cur = state.selectedEmblems[api] || 0;
+      if (cur >= 3) delete state.selectedEmblems[api];
+      else state.selectedEmblems[api] = cur + 1;
+      syncAutoMatchSort(hadBefore);
+      renderLookupPickers();
+      renderComps();
+    });
+
+    $('emblemPicker').addEventListener('contextmenu', (e) => {
+      const btn = e.target.closest('[data-emblem-api]');
       if (!btn) return;
       e.preventDefault();
-      const api = btn.dataset.compApi;
-      const cur = state.selectedComponents[api] || 0;
-      if (cur > 1) state.selectedComponents[api] = cur - 1;
-      else delete state.selectedComponents[api];
-      renderComponentPicker();
+      const hadBefore = hasAnyLookupFilter();
+      const api = btn.dataset.emblemApi;
+      const cur = state.selectedEmblems[api] || 0;
+      if (cur > 1) state.selectedEmblems[api] = cur - 1;
+      else delete state.selectedEmblems[api];
+      syncAutoMatchSort(hadBefore);
+      renderLookupPickers();
       renderComps();
     });
 
-    $('craftableIcons').addEventListener('click', (e) => {
-      const chip = e.target.closest('[data-filter-text]');
-      if (!chip) return;
-      $('searchInput').value = chip.dataset.filterText;
-      state.search = chip.dataset.filterText;
-      $('clearSearchBtn').classList.remove('hidden');
-      renderComps();
+    // Remove directly from Selected Tray
+    $('selectedTrayChips').addEventListener('click', (e) => {
+      const coreBtn = e.target.closest('[data-remove-core]');
+      if (coreBtn) {
+        const hadBefore = hasAnyLookupFilter();
+        state.selectedCoreItems.delete(coreBtn.dataset.removeCore);
+        syncAutoMatchSort(hadBefore);
+        renderLookupPickers();
+        renderComps();
+        return;
+      }
+      const embBtn = e.target.closest('[data-remove-emblem]');
+      if (embBtn) {
+        const hadBefore = hasAnyLookupFilter();
+        delete state.selectedEmblems[embBtn.dataset.removeEmblem];
+        syncAutoMatchSort(hadBefore);
+        renderLookupPickers();
+        renderComps();
+      }
     });
 
     $('onlyMatchingComps').addEventListener('change', (e) => {
@@ -1523,11 +1854,14 @@
       renderComps();
     });
 
-    $('clearComponentsBtn').addEventListener('click', () => {
-      state.selectedComponents = {};
+    $('clearLookupBtn').addEventListener('click', () => {
+      const hadBefore = hasAnyLookupFilter();
+      state.selectedCoreItems.clear();
+      state.selectedEmblems = {};
       state.onlyMatching = false;
       $('onlyMatchingComps').checked = false;
-      renderComponentPicker();
+      syncAutoMatchSort(hadBefore);
+      renderLookupPickers();
       renderComps();
     });
 

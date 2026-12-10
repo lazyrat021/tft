@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tft-quick-comps-v2';
+const CACHE_NAME = 'tft-quick-comps-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',

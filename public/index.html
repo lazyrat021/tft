@@ -99,31 +99,60 @@
               <option value="top4">前四率 ↓</option>
               <option value="win">吃雞率 ↓</option>
               <option value="pick">出場率 ↓</option>
-              <option value="match">散件契合度 ↓</option>
+              <option value="match">裝備/特性契合度 ↓</option>
             </select>
 
             <button id="compactToggleBtn" class="chip" type="button" title="切換精簡小視窗模式">緊湊模式</button>
           </div>
         </div>
 
-        <!-- Quick Component Reverse Lookup Bar -->
+        <!-- Core Items & Trait Emblems Reverse Lookup Bar -->
         <div class="component-bar">
           <div class="component-bar-head">
-            <span class="filter-label">手上散件反查</span>
-            <span class="component-hint">左鍵 +1 / 右鍵 -1，自動高亮可合成的核心裝備</span>
+            <div class="lookup-mode-tabs" role="tablist" aria-label="反查模式">
+              <button class="lookup-tab active" data-lookup-mode="core" type="button">
+                ⚔ 手上核心裝備 <span id="coreCountBadge" class="mini-badge hidden">0</span>
+              </button>
+              <button class="lookup-tab" data-lookup-mode="emblem" type="button">
+                ❖ 手上特性道具 <span id="emblemCountBadge" class="mini-badge mini-badge-purple hidden">0</span>
+              </button>
+            </div>
+
+            <div id="coreCategoryChips" class="core-cat-chips">
+              <button class="cat-chip active" data-core-cat="ALL" type="button">全部</button>
+              <button class="cat-chip" data-core-cat="AD" type="button">物理</button>
+              <button class="cat-chip" data-core-cat="AP" type="button">法術</button>
+              <button class="cat-chip" data-core-cat="TANK" type="button">坦克</button>
+              <button class="cat-chip" data-core-cat="UTIL" type="button">功能</button>
+            </div>
+
+            <input
+              id="pickerFilterInput"
+              class="picker-filter-input"
+              type="search"
+              placeholder="快篩裝備/紋章 (如 ie, 石像鬼, 古典)..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+
             <div class="component-actions">
               <label class="toggle-inline">
                 <input id="onlyMatchingComps" type="checkbox" />
-                <span>僅顯示有可合核心裝</span>
+                <span>僅顯示符合陣容</span>
               </label>
-              <button id="clearComponentsBtn" class="link-btn hidden" type="button">清空散件</button>
+              <button id="clearLookupBtn" class="link-btn hidden" type="button">清空全部</button>
             </div>
           </div>
-          <div id="componentPicker" class="component-picker"></div>
-          <div id="craftableStrip" class="craftable-strip hidden">
-            <span class="craftable-label">目前可合：</span>
-            <div id="craftableIcons" class="craftable-icons"></div>
+
+          <!-- Selected Items + Emblems Summary Tray -->
+          <div id="selectedTray" class="selected-tray hidden">
+            <span class="craftable-label">已選條件：</span>
+            <div id="selectedTrayChips" class="craftable-icons"></div>
           </div>
+
+          <!-- Picker Grid (switches between Core Items and Trait Emblems) -->
+          <div id="coreItemPicker" class="item-picker-grid"></div>
+          <div id="emblemPicker" class="item-picker-grid hidden"></div>
         </div>
       </div>
 
