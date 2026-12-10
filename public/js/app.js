@@ -5,8 +5,26 @@
   const STORAGE_FAVS = 'tft_quick_favs_v1';
   const STORAGE_PREFS = 'tft_quick_prefs_v1';
   const STORAGE_IMPORTED = 'tft_quick_imported_v1';
-  const STORAGE_LOOKUP_PREFIX = 'tft_quick_lookup_v1_';
-  const STORAGE_BUNDLE_PREFIX = 'tft_quick_bundle_v1_';
+  const STORAGE_LOOKUP_PREFIX = 'tft_quick_lookup_v2_';
+  const STORAGE_BUNDLE_PREFIX = 'tft_quick_bundle_v2_';
+
+  const AUGMENT_TAG_LABELS = {
+    combat: '戰鬥',
+    econ: '經濟',
+    items: '裝備',
+    trait: '特性',
+    scaling: '成長',
+    misc: '策略'
+  };
+
+  const RARITY_LABELS = {
+    Silver: '銀',
+    Gold: '金',
+    Prismatic: '彩'
+  };
+
+  const RARITY_ORDER = { Silver: 0, Gold: 1, Prismatic: 2 };
+  const AUG_TIER_ORDER = { S: 0, A: 1, B: 2, C: 3, D: 4 };
 
   const RANK_CONFIG = {
     challenger: { query: 'CHALLENGER', label: '菁英 (Challenger)' },
@@ -119,6 +137,14 @@
     selectedRecipeItem: '',
     selectedCost: 'ALL',
     selectedUnit: '',
+    augView: 'tierlist', // 'tierlist' | 'table'
+    augRarity: 'ALL',
+    augStage: 'ALL',
+    augTier: 'ALL',
+    augTag: 'ALL',
+    augSearch: '',
+    augTableSort: { col: 'tier', dir: 1 },
+    selectedAugment: '',
     deferredPrompt: null
   };
 
@@ -171,6 +197,23 @@
 
   function traitIconUrl(apiName) {
     return `${CDN_BASE}/traits/${String(apiName || '').toLowerCase()}.png`;
+  }
+
+  function augmentIconUrl(apiName) {
+    return `${CDN_BASE}/augments/${String(apiName || '').toLowerCase()}.png`;
+  }
+
+  function getAugment(apiName) {
+    return state.bundle?.lookup?.augments?.[apiName] || {
+      apiName,
+      name: apiName.replace(/^DA_/, ''),
+      en_name: apiName.replace(/^DA_/, ''),
+      desc: '',
+      rarity: 'Gold',
+      rounds: [],
+      tags: [],
+      associatedTraits: []
+    };
   }
 
   function getUnit(apiName) {
@@ -490,6 +533,24 @@
       };
     }
 
+    const augments = {};
+    for (const ag of (raw.augments || [])) {
+      if (!ag.apiName) continue;
+      const cleanDesc = ag.desc
+        ? String(ag.desc).replace(/<[^>]+>/g, '').replace(/\{[^}]+\}/g, '').replace(/\r\n/g, '\n').trim()
+        : '';
+      augments[ag.apiName] = {
+        apiName: ag.apiName,
+        name: ag.name || ag.apiName,
+        en_name: ag.en_name || ag.name || ag.apiName,
+        desc: cleanDesc,
+        rarity: ag.rarity || 'Gold',
+        rounds: Array.isArray(ag.rounds) ? ag.rounds : [],
+        tags: Array.isArray(ag.manual_tags) ? ag.manual_tags : [],
+        associatedTraits: Array.isArray(ag.associatedTraits) ? ag.associatedTraits : []
+      };
+    }
+
     return {
       set: safeSet,
       patch: raw._metadata?.patch || 'current',
@@ -497,6 +558,7 @@
       units,
       items,
       traits,
+      augments,
       components
     };
   }
@@ -522,7 +584,7 @@
     return compact;
   }
 
-  function normalizeDirectPayload(compsRaw, statsRaw, unitItemsRaw, lookup, source, rankLabel, days = 2, warning = '') {
+  function normalizeDirectPayload(compsRaw, statsRaw, unitItemsRaw, augTiersRaw, lookup, source, rankLabel, days = 2, warning = '') {
     const dataNode = compsRaw?.results?.data || {};
     const tftSet = dataNode.tft_set || compsRaw?.tft_set || 'TFTSet19';
 
@@ -646,6 +708,16 @@
       }
     }
 
+    const augmentTiers = {
+      updated: augTiersRaw?.updated || null,
+      author: augTiersRaw?.content?.author?.gameName || 'MetaTFT',
+      tiers: { S: [], A: [], B: [], C: [], D: [] }
+    };
+    for (const row of (augTiersRaw?.content?.content?.tierList || [])) {
+      if (!row.label) continue;
+      augmentTiers.tiers[row.label] = (row.content || []).map((x) => x.id).filter(Boolean);
+    }
+
     return {
       meta: {
         source,
@@ -660,6 +732,7 @@
       },
       comps,
       unitItems,
+      augmentTiers,
       lookup
     };
   }
@@ -679,20 +752,22 @@
     }
 
     const statsUrl = `https://api-hc.metatft.com/tft-comps-api/comps_stats?queue=1100&patch=current&days=2&rank=${encodeURIComponent(rankCfg.query)}&permit_filter_adjustment=true`;
-    const [compsRes, statsRes, unitItemsRes] = await Promise.all([
+    const [compsRes, statsRes, unitItemsRes, augTiersRes] = await Promise.all([
       fetch('https://api-hc.metatft.com/tft-comps-api/comps_data'),
       fetch(statsUrl).catch(() => null),
-      fetch('https://api-hc.metatft.com/tft-comps-api/unit_items_processed').catch(() => null)
+      fetch('https://api-hc.metatft.com/tft-comps-api/unit_items_processed').catch(() => null),
+      fetch('https://api-hc.metatft.com/tft-stat-api/augments_tiers').catch(() => null)
     ]);
 
     if (!compsRes.ok) throw new Error(`MetaTFT comps_data HTTP ${compsRes.status}`);
     const compsRaw = await compsRes.json();
     const statsRaw = statsRes && statsRes.ok ? await statsRes.json().catch(() => null) : null;
     const unitItemsRaw = unitItemsRes && unitItemsRes.ok ? await unitItemsRes.json().catch(() => null) : null;
+    const augTiersRaw = augTiersRes && augTiersRes.ok ? await augTiersRes.json().catch(() => null) : null;
 
     const tftSet = compsRaw?.results?.data?.tft_set || 'TFTSet19';
     const lookup = await fetchDirectLookup(tftSet, false);
-    const bundle = normalizeDirectPayload(compsRaw, statsRaw, unitItemsRaw, lookup, 'live', rankCfg.label, 2);
+    const bundle = normalizeDirectPayload(compsRaw, statsRaw, unitItemsRaw, augTiersRaw, lookup, 'live', rankCfg.label, 2);
 
     try {
       localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: bundle }));
@@ -781,6 +856,7 @@
     renderComps();
     initItemsViewIfNeeded();
     if (state.tab === 'items') renderItemsView();
+    if (state.tab === 'augments') renderAugmentsView();
     $('refreshBtn').disabled = false;
 
     if (force) {
@@ -1265,6 +1341,237 @@
     `;
   }
 
+  // ==================== AUGMENTS VIEW ====================
+  function getAugmentsFlatList() {
+    const tierMap = state.bundle?.augmentTiers?.tiers || {};
+    const seen = new Set();
+    const list = [];
+
+    for (const tier of ['S', 'A', 'B', 'C', 'D']) {
+      for (const api of (tierMap[tier] || [])) {
+        if (seen.has(api)) continue;
+        seen.add(api);
+        const ag = getAugment(api);
+        list.push({
+          ...ag,
+          tier,
+          _search: `${ag.name} ${ag.en_name} ${ag.desc} ${api} ${(ag.tags || []).map((t) => AUGMENT_TAG_LABELS[t] || t).join(' ')}`.toLowerCase()
+        });
+      }
+    }
+
+    if (list.length === 0) {
+      for (const ag of Object.values(state.bundle?.lookup?.augments || {})) {
+        list.push({
+          ...ag,
+          tier: 'B',
+          _search: `${ag.name} ${ag.en_name} ${ag.desc} ${ag.apiName}`.toLowerCase()
+        });
+      }
+    }
+    return list;
+  }
+
+  function filterAugments(allList) {
+    const rawQuery = (state.augSearch || (state.tab === 'augments' ? state.search : '')).trim().toLowerCase();
+    const orGroups = rawQuery
+      ? rawQuery.split('/').map((s) => s.trim()).filter(Boolean)
+      : [];
+
+    const filtered = allList.filter((ag) => {
+      if (state.augRarity !== 'ALL' && ag.rarity !== state.augRarity) return false;
+      if (state.augTier !== 'ALL' && ag.tier !== state.augTier) return false;
+      if (state.augStage !== 'ALL' && !(ag.rounds || []).includes(state.augStage)) return false;
+      if (state.augTag !== 'ALL' && !(ag.tags || []).includes(state.augTag)) return false;
+
+      if (orGroups.length > 0) {
+        const hitAny = orGroups.some((grp) => {
+          const words = grp.split(/\s+/).filter(Boolean);
+          return words.every((w) => ag._search.includes(w));
+        });
+        if (!hitAny) return false;
+      }
+      return true;
+    });
+
+    return { filtered, isMultiCompare: orGroups.length >= 2 };
+  }
+
+  function renderAugmentCompareCard(ag) {
+    const roundsStr = (ag.rounds || []).length ? ag.rounds.join(' / ') : '全階段';
+    const tagsHtml = (ag.tags || []).map((t) => `<span class="aug-tag-pill aug-tag-${esc(t)}">${esc(AUGMENT_TAG_LABELS[t] || t)}</span>`).join('');
+    const relatedComps = (ag.associatedTraits || []).length
+      ? (state.bundle?.comps || []).filter((c) => (c.traits || []).some((t) => ag.associatedTraits.includes(t.apiName))).slice(0, 4)
+      : [];
+
+    return `
+      <div class="aug-compare-card">
+        <div class="aug-compare-head">
+          <div class="tier-badge tier-${esc(ag.tier)}">${esc(ag.tier)}</div>
+          <div class="aug-icon-wrap rarity-${esc(ag.rarity || 'Gold')}">
+            <img src="${augmentIconUrl(ag.apiName)}" alt="${esc(ag.name)}" />
+          </div>
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:800;font-size:14px;">${esc(labelOf(ag))}</div>
+            <div class="muted" style="margin:0;">${esc(RARITY_LABELS[ag.rarity] || ag.rarity)} · 階段 ${esc(roundsStr)}</div>
+          </div>
+        </div>
+        <div>${tagsHtml}</div>
+        <div class="tooltip-desc">${esc(ag.desc || '無詳細說明')}</div>
+        ${relatedComps.length ? `
+          <div class="related-comps-list" style="margin-top:4px;">
+            ${relatedComps.map((c) => `
+              <button class="related-comp-chip" data-jump-comp="${esc(c.id)}" type="button">
+                <span class="tier-badge tier-${c.stats.tier}" style="width:18px;height:18px;font-size:10px;border-radius:4px;">${c.stats.tier}</span>
+                <span>${esc(compDisplayTitle(c).primary)}</span>
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderAugmentsView() {
+    if (!state.bundle) return;
+    const all = getAugmentsFlatList();
+    const { filtered, isMultiCompare } = filterAugments(all);
+
+    const hasFilters = state.augRarity !== 'ALL' || state.augStage !== 'ALL' || state.augTier !== 'ALL' || state.augTag !== 'ALL' || Boolean(state.augSearch.trim());
+    $('clearAugFiltersBtn').classList.toggle('hidden', !hasFilters);
+
+    $('augResultsCount').textContent = `顯示 ${filtered.length} / ${all.length} 張強化符文`;
+    const author = state.bundle?.augmentTiers?.author || 'MetaTFT';
+    $('augMetaInfo').innerHTML = `分級來源：<strong>${esc(author)}</strong> · 多張對比可用 <code>/</code> 分隔（例：<code>貸款/鱗光/分支</code>）`;
+
+    const compareStrip = $('augCompareStrip');
+    if (isMultiCompare && filtered.length > 0 && filtered.length <= 9) {
+      compareStrip.classList.remove('hidden');
+      compareStrip.innerHTML = filtered.map(renderAugmentCompareCard).join('');
+    } else if (state.selectedAugment) {
+      const sel = all.find((a) => a.apiName === state.selectedAugment);
+      if (sel) {
+        compareStrip.classList.remove('hidden');
+        compareStrip.innerHTML = renderAugmentCompareCard(sel);
+      } else {
+        compareStrip.classList.add('hidden');
+      }
+    } else {
+      compareStrip.classList.add('hidden');
+    }
+
+    const container = $('augContent');
+    if (filtered.length === 0) {
+      container.innerHTML = '<div class="empty-state">找不到符合條件的強化符文。<br/>試著清空篩選或檢查關鍵字。</div>';
+      return;
+    }
+
+    if (state.augView === 'tierlist') {
+      const rowsHtml = ['S', 'A', 'B', 'C', 'D'].map((tier) => {
+        const items = filtered
+          .filter((a) => a.tier === tier)
+          .sort((a, b) => (RARITY_ORDER[a.rarity] ?? 9) - (RARITY_ORDER[b.rarity] ?? 9));
+        if (items.length === 0) return '';
+        return `
+          <div class="aug-tier-row">
+            <div class="aug-tier-label tier-${tier}">
+              <div>${tier}</div>
+              <span>${items.length}</span>
+            </div>
+            <div class="aug-tier-items">
+              ${items.map((ag) => `
+                <button class="aug-card ${state.selectedAugment === ag.apiName ? 'selected' : ''}"
+                        data-select-aug="${esc(ag.apiName)}"
+                        data-tip-augment="${esc(ag.apiName)}"
+                        type="button">
+                  <div class="aug-icon-wrap rarity-${esc(ag.rarity || 'Gold')}">
+                    <img src="${augmentIconUrl(ag.apiName)}" alt="${esc(ag.name)}" loading="lazy" />
+                  </div>
+                  <span class="aug-card-name">${esc(labelOf(ag))}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+      container.innerHTML = `<div class="aug-tier-list">${rowsHtml}</div>`;
+    } else {
+      const { col, dir } = state.augTableSort;
+      const sorted = [...filtered].sort((a, b) => {
+        let cmp = 0;
+        if (col === 'tier') cmp = (AUG_TIER_ORDER[a.tier] ?? 9) - (AUG_TIER_ORDER[b.tier] ?? 9);
+        else if (col === 'name') cmp = labelOf(a).localeCompare(labelOf(b), 'zh-Hant');
+        else if (col === 'rarity') cmp = (RARITY_ORDER[a.rarity] ?? 9) - (RARITY_ORDER[b.rarity] ?? 9);
+        else if (col === 'stage') cmp = (a.rounds?.[0] || '9').localeCompare(b.rounds?.[0] || '9');
+        else if (col === 'type') cmp = (a.tags?.[0] || 'z').localeCompare(b.tags?.[0] || 'z');
+        if (cmp !== 0) return cmp * dir;
+        return (AUG_TIER_ORDER[a.tier] ?? 9) - (AUG_TIER_ORDER[b.tier] ?? 9);
+      });
+
+      const arrow = (c) => (col === c ? (dir > 0 ? ' ▲' : ' ▼') : '');
+      container.innerHTML = `
+        <div class="aug-table-wrap">
+          <table class="aug-table">
+            <thead>
+              <tr>
+                <th data-aug-sort="tier">強度${arrow('tier')}</th>
+                <th data-aug-sort="name">強化符文${arrow('name')}</th>
+                <th data-aug-sort="rarity">品質${arrow('rarity')}</th>
+                <th data-aug-sort="stage">階段${arrow('stage')}</th>
+                <th data-aug-sort="type">類型${arrow('type')}</th>
+                <th>效果說明</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${sorted.map((ag) => `
+                <tr data-select-aug="${esc(ag.apiName)}" style="cursor:pointer;">
+                  <td><div class="tier-badge tier-${esc(ag.tier)}" style="width:26px;height:26px;font-size:13px;">${esc(ag.tier)}</div></td>
+                  <td>
+                    <div class="aug-table-name" data-tip-augment="${esc(ag.apiName)}">
+                      <div class="aug-icon-wrap rarity-${esc(ag.rarity || 'Gold')}">
+                        <img src="${augmentIconUrl(ag.apiName)}" alt="${esc(ag.name)}" loading="lazy" />
+                      </div>
+                      <div>
+                        <div style="font-weight:700;">${esc(labelOf(ag))}</div>
+                        ${state.lang === 'zh' && ag.en_name && ag.en_name !== ag.name ? `<div class="muted" style="margin:0;font-size:11px;">${esc(ag.en_name)}</div>` : ''}
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="tag">${esc(RARITY_LABELS[ag.rarity] || ag.rarity)}</span></td>
+                  <td style="white-space:nowrap;color:var(--text-muted);font-size:12px;">${esc((ag.rounds || []).join(', ') || '-')}</td>
+                  <td style="white-space:nowrap;">${(ag.tags || []).map((t) => `<span class="aug-tag-pill aug-tag-${esc(t)}">${esc(AUGMENT_TAG_LABELS[t] || t)}</span>`).join('')}</td>
+                  <td style="font-size:12px;color:#cbd5e1;max-width:420px;">${esc(ag.desc || '-')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+  }
+
+  function buildAugmentTooltip(api) {
+    const ag = getAugment(api);
+    const tierMap = state.bundle?.augmentTiers?.tiers || {};
+    let tier = '';
+    for (const t of ['S', 'A', 'B', 'C', 'D']) {
+      if ((tierMap[t] || []).includes(api)) { tier = t; break; }
+    }
+    const roundsStr = (ag.rounds || []).length ? ag.rounds.join(' / ') : '全階段';
+    const tagsStr = (ag.tags || []).map((t) => AUGMENT_TAG_LABELS[t] || t).join(' · ');
+    return `
+      <div class="tooltip-head">
+        <img src="${augmentIconUrl(api)}" alt="" />
+        <div>
+          <div class="tooltip-title">${tier ? `[${tier}] ` : ''}${esc(ag.name)}</div>
+          <div class="tooltip-sub">${esc(ag.en_name || '')} · ${esc(RARITY_LABELS[ag.rarity] || ag.rarity)} · ${esc(roundsStr)}</div>
+        </div>
+      </div>
+      ${tagsStr ? `<div class="tooltip-recipe"><span>類型：${esc(tagsStr)}</span></div>` : ''}
+      ${ag.desc ? `<div class="tooltip-desc">${esc(ag.desc)}</div>` : ''}
+    `;
+  }
+
   // ==================== ITEMS & UNITS VIEW ====================
   function initItemsViewIfNeeded() {
     if (!state.bundle) return;
@@ -1626,6 +1933,7 @@
           renderLookupPickers();
           renderComps();
           if (state.tab === 'items') renderItemsView();
+          if (state.tab === 'augments') renderAugmentsView();
           $('dataModal').classList.add('hidden');
           $('importTextarea').value = '';
           showToast(`已成功匯入 ${normalized.comps?.length || 0} 套陣容！`);
@@ -1646,7 +1954,7 @@
         const tftSet = parsed.results.data.tft_set || 'TFTSet19';
         let lookup = state.bundle?.lookup;
         try { lookup = await fetchDirectLookup(tftSet, false); } catch {}
-        normalized = normalizeDirectPayload(parsed, null, null, lookup || { units: {}, items: {}, traits: {}, components: [] }, 'imported', '手動匯入 (MetaTFT JSON)', 2);
+        normalized = normalizeDirectPayload(parsed, null, null, null, lookup || { units: {}, items: {}, traits: {}, augments: {}, components: [] }, 'imported', '手動匯入 (MetaTFT JSON)', 2);
       } else {
         throw new Error('JSON 格式不符：請匯入 TFT Quick Comps 備份檔，或 MetaTFT comps_data 原始 JSON。');
       }
@@ -1659,6 +1967,7 @@
       renderLookupPickers();
       renderComps();
       if (state.tab === 'items') renderItemsView();
+      if (state.tab === 'augments') renderAugmentsView();
       $('dataModal').classList.add('hidden');
       $('importTextarea').value = '';
       showToast(`已成功匯入 ${normalized.comps?.length || 0} 套陣容！`);
@@ -1676,8 +1985,10 @@
         state.tab = btn.dataset.tab;
         document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
         $('compsView').classList.toggle('hidden', state.tab !== 'comps');
+        $('augmentsView').classList.toggle('hidden', state.tab !== 'augments');
         $('itemsView').classList.toggle('hidden', state.tab !== 'items');
         if (state.tab === 'items') renderItemsView();
+        if (state.tab === 'augments') renderAugmentsView();
       });
     });
 
@@ -1688,6 +1999,7 @@
       state.search = searchInput.value;
       clearSearchBtn.classList.toggle('hidden', !state.search);
       if (state.tab === 'comps') renderComps();
+      else if (state.tab === 'augments') renderAugmentsView();
       else renderItemsView();
     });
     clearSearchBtn.addEventListener('click', () => {
@@ -1695,6 +2007,7 @@
       state.search = '';
       clearSearchBtn.classList.add('hidden');
       if (state.tab === 'comps') renderComps();
+      else if (state.tab === 'augments') renderAugmentsView();
       else renderItemsView();
       searchInput.focus();
     });
@@ -1727,6 +2040,7 @@
       renderLookupPickers();
       renderComps();
       if (state.tab === 'items') renderItemsView();
+      if (state.tab === 'augments') renderAugmentsView();
     });
 
     $('sortSelect').addEventListener('change', (e) => {
@@ -1961,11 +2275,115 @@
       renderItemsView();
     });
 
+    // Augments view controls
+    document.querySelectorAll('[data-aug-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.augView = btn.dataset.augView;
+        document.querySelectorAll('[data-aug-view]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderAugmentsView();
+      });
+    });
+
+    document.querySelectorAll('[data-aug-rarity]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.augRarity = btn.dataset.augRarity;
+        document.querySelectorAll('[data-aug-rarity]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderAugmentsView();
+      });
+    });
+
+    document.querySelectorAll('[data-aug-stage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.augStage = btn.dataset.augStage;
+        document.querySelectorAll('[data-aug-stage]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderAugmentsView();
+      });
+    });
+
+    document.querySelectorAll('[data-aug-tier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.augTier = btn.dataset.augTier;
+        document.querySelectorAll('[data-aug-tier]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderAugmentsView();
+      });
+    });
+
+    document.querySelectorAll('[data-aug-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.augTag = btn.dataset.augTag;
+        document.querySelectorAll('[data-aug-tag]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderAugmentsView();
+      });
+    });
+
+    $('augSearchInput').addEventListener('input', (e) => {
+      state.augSearch = e.target.value;
+      renderAugmentsView();
+    });
+
+    $('clearAugFiltersBtn').addEventListener('click', () => {
+      state.augRarity = 'ALL';
+      state.augStage = 'ALL';
+      state.augTier = 'ALL';
+      state.augTag = 'ALL';
+      state.augSearch = '';
+      state.selectedAugment = '';
+      $('augSearchInput').value = '';
+      document.querySelectorAll('[data-aug-rarity]').forEach((b) => b.classList.toggle('active', b.dataset.augRarity === 'ALL'));
+      document.querySelectorAll('[data-aug-stage]').forEach((b) => b.classList.toggle('active', b.dataset.augStage === 'ALL'));
+      document.querySelectorAll('[data-aug-tier]').forEach((b) => b.classList.toggle('active', b.dataset.augTier === 'ALL'));
+      document.querySelectorAll('[data-aug-tag]').forEach((b) => b.classList.toggle('active', b.dataset.augTag === 'ALL'));
+      renderAugmentsView();
+    });
+
+    $('augmentsView').addEventListener('click', (e) => {
+      const sortTh = e.target.closest('[data-aug-sort]');
+      if (sortTh) {
+        const col = sortTh.dataset.augSort;
+        if (state.augTableSort.col === col) state.augTableSort.dir *= -1;
+        else state.augTableSort = { col, dir: 1 };
+        renderAugmentsView();
+        return;
+      }
+
+      const jumpComp = e.target.closest('[data-jump-comp]');
+      if (jumpComp) {
+        const id = jumpComp.dataset.jumpComp;
+        state.expandedIds.add(id);
+        state.search = '';
+        $('searchInput').value = '';
+        $('clearSearchBtn').classList.add('hidden');
+        state.tier = 'ALL';
+        state.levelling = 'ALL';
+        document.querySelectorAll('[data-tier]').forEach((b) => b.classList.toggle('active', b.dataset.tier === 'ALL'));
+        document.querySelectorAll('[data-lev]').forEach((b) => b.classList.toggle('active', b.dataset.lev === 'ALL'));
+        document.querySelector('.tab-btn[data-tab="comps"]').click();
+        renderComps();
+        setTimeout(() => {
+          const el = document.querySelector(`.comp-card[data-comp-id="${CSS.escape(id)}"]`);
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 40);
+        return;
+      }
+
+      const selAug = e.target.closest('[data-select-aug]');
+      if (selAug) {
+        const api = selAug.dataset.selectAug;
+        state.selectedAugment = state.selectedAugment === api ? '' : api;
+        renderAugmentsView();
+      }
+    });
+
     // Global tooltip hover
     document.addEventListener('mouseover', (e) => {
       const itemEl = e.target.closest('[data-tip-item]');
       if (itemEl) {
         showTooltip(buildItemTooltip(itemEl.dataset.tipItem), e.clientX, e.clientY);
+        return;
+      }
+      const augEl = e.target.closest('[data-tip-augment]');
+      if (augEl) {
+        showTooltip(buildAugmentTooltip(augEl.dataset.tipAugment), e.clientX, e.clientY);
         return;
       }
       const unitEl = e.target.closest('[data-tip-unit]');
@@ -1981,9 +2399,9 @@
     });
 
     document.addEventListener('mouseout', (e) => {
-      const from = e.target.closest('[data-tip-item], [data-tip-unit]');
+      const from = e.target.closest('[data-tip-item], [data-tip-unit], [data-tip-augment]');
       if (!from) return;
-      const to = e.relatedTarget?.closest?.('[data-tip-item], [data-tip-unit]');
+      const to = e.relatedTarget?.closest?.('[data-tip-item], [data-tip-unit], [data-tip-augment]');
       if (from !== to) hideTooltip();
     });
 

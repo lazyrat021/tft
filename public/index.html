@@ -28,6 +28,7 @@
 
       <nav class="nav-tabs" aria-label="主要視圖">
         <button class="tab-btn active" data-tab="comps" type="button">陣容速查</button>
+        <button class="tab-btn" data-tab="augments" type="button">強化符文</button>
         <button class="tab-btn" data-tab="items" type="button">裝備 &amp; 英雄出裝</button>
       </nav>
 
@@ -162,6 +163,81 @@
       </div>
 
       <div id="compsList" class="comps-list"></div>
+    </section>
+
+    <!-- ==================== AUGMENTS VIEW ==================== -->
+    <section id="augmentsView" class="view-section hidden">
+      <div class="filter-panel">
+        <div class="filter-row">
+          <div class="filter-group" role="group" aria-label="強化符文檢視模式">
+            <span class="filter-label">檢視</span>
+            <button class="chip active" data-aug-view="tierlist" type="button">分級表</button>
+            <button class="chip" data-aug-view="table" type="button">詳細列表</button>
+          </div>
+
+          <div class="filter-group" role="group" aria-label="品質篩選">
+            <span class="filter-label">品質</span>
+            <button class="chip active" data-aug-rarity="ALL" type="button">全部</button>
+            <button class="chip chip-rarity-silver" data-aug-rarity="Silver" type="button">● 銀</button>
+            <button class="chip chip-rarity-gold" data-aug-rarity="Gold" type="button">● 金</button>
+            <button class="chip chip-rarity-prismatic" data-aug-rarity="Prismatic" type="button">◆ 彩</button>
+          </div>
+
+          <div class="filter-group" role="group" aria-label="階段篩選">
+            <span class="filter-label">階段</span>
+            <button class="chip active" data-aug-stage="ALL" type="button">全部</button>
+            <button class="chip" data-aug-stage="2-1" type="button">2-1</button>
+            <button class="chip" data-aug-stage="3-2" type="button">3-2</button>
+            <button class="chip" data-aug-stage="4-2" type="button">4-2</button>
+          </div>
+
+          <div class="filter-group" role="group" aria-label="強度篩選">
+            <span class="filter-label">強度</span>
+            <button class="chip active" data-aug-tier="ALL" type="button">全部</button>
+            <button class="chip chip-tier-s" data-aug-tier="S" type="button">S</button>
+            <button class="chip chip-tier-a" data-aug-tier="A" type="button">A</button>
+            <button class="chip chip-tier-b" data-aug-tier="B" type="button">B</button>
+            <button class="chip chip-tier-c" data-aug-tier="C" type="button">C</button>
+            <button class="chip" data-aug-tier="D" type="button">D</button>
+          </div>
+        </div>
+
+        <div class="filter-row">
+          <div class="filter-group" role="group" aria-label="類型篩選">
+            <span class="filter-label">類型</span>
+            <button class="chip active" data-aug-tag="ALL" type="button">全部</button>
+            <button class="chip" data-aug-tag="combat" type="button">戰鬥</button>
+            <button class="chip" data-aug-tag="econ" type="button">經濟</button>
+            <button class="chip" data-aug-tag="items" type="button">裝備</button>
+            <button class="chip" data-aug-tag="trait" type="button">特性</button>
+            <button class="chip" data-aug-tag="scaling" type="button">成長</button>
+            <button class="chip" data-aug-tag="misc" type="button">策略</button>
+          </div>
+
+          <div class="filter-group filter-group-right aug-compare-wrap">
+            <input
+              id="augSearchInput"
+              class="picker-filter-input aug-search-input"
+              type="search"
+              placeholder="三選一對比搜尋：用 / 分隔多張符文 (例：貸款/鱗光/分支)..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="clearAugFiltersBtn" class="link-btn hidden" type="button">重置篩選</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="results-bar">
+        <span id="augResultsCount">載入強化符文中...</span>
+        <span id="augMetaInfo" class="results-tips">提示：輸入 <code>符文A/符文B/符文C</code> 立即並排對比三選一強度</span>
+      </div>
+
+      <!-- Quick 3-choice Compare Strip (auto-shows when using "/" or clicking an augment) -->
+      <div id="augCompareStrip" class="aug-compare-strip hidden"></div>
+
+      <!-- Tier List or Table Container -->
+      <div id="augContent"></div>
     </section>
 
     <!-- ==================== ITEMS & UNITS VIEW ==================== -->

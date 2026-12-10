@@ -65,6 +65,23 @@ function compactLookup(raw, safeSet) {
       }))
     };
   }
+  const augments = {};
+  for (const ag of (raw.augments || [])) {
+    if (!ag.apiName) continue;
+    const cleanDesc = ag.desc
+      ? String(ag.desc).replace(/<[^>]+>/g, '').replace(/\{[^}]+\}/g, '').replace(/\r\n/g, '\n').trim()
+      : '';
+    augments[ag.apiName] = {
+      apiName: ag.apiName,
+      name: ag.name || ag.apiName,
+      en_name: ag.en_name || ag.name || ag.apiName,
+      desc: cleanDesc,
+      rarity: ag.rarity || 'Gold',
+      rounds: Array.isArray(ag.rounds) ? ag.rounds : [],
+      tags: Array.isArray(ag.manual_tags) ? ag.manual_tags : [],
+      associatedTraits: Array.isArray(ag.associatedTraits) ? ag.associatedTraits : []
+    };
+  }
   return {
     set: safeSet,
     patch: raw._metadata?.patch || 'current',
@@ -72,11 +89,12 @@ function compactLookup(raw, safeSet) {
     units,
     items,
     traits,
+    augments,
     components
   };
 }
 
-function normalizePayload(compsRaw, statsRaw, unitItemsRaw, lookup, rankLabel) {
+function normalizePayload(compsRaw, statsRaw, unitItemsRaw, augTiersRaw, lookup, rankLabel) {
   const dataNode = compsRaw?.results?.data || {};
   const tftSet = dataNode.tft_set || compsRaw?.tft_set || 'TFTSet19';
 
@@ -181,6 +199,16 @@ function normalizePayload(compsRaw, statsRaw, unitItemsRaw, lookup, rankLabel) {
     };
   }
 
+  const augmentTiers = {
+    updated: augTiersRaw?.updated || null,
+    author: augTiersRaw?.content?.author?.gameName || 'MetaTFT',
+    tiers: { S: [], A: [], B: [], C: [], D: [] }
+  };
+  for (const row of (augTiersRaw?.content?.content?.tierList || [])) {
+    if (!row.label) continue;
+    augmentTiers.tiers[row.label] = (row.content || []).map((x) => x.id).filter(Boolean);
+  }
+
   return {
     meta: {
       source: 'cached',
@@ -195,6 +223,7 @@ function normalizePayload(compsRaw, statsRaw, unitItemsRaw, lookup, rankLabel) {
     },
     comps,
     unitItems,
+    augmentTiers,
     lookup
   };
 }
@@ -203,9 +232,10 @@ async function main() {
   await fs.mkdir(OUT_DIR, { recursive: true });
   try {
     console.log('Fetching live MetaTFT data for GitHub Pages static snapshots...');
-    const [compsRaw, unitItemsRaw] = await Promise.all([
+    const [compsRaw, unitItemsRaw, augTiersRaw] = await Promise.all([
       fetchJson('https://api-hc.metatft.com/tft-comps-api/comps_data'),
-      fetchJson('https://api-hc.metatft.com/tft-comps-api/unit_items_processed').catch(() => null)
+      fetchJson('https://api-hc.metatft.com/tft-comps-api/unit_items_processed').catch(() => null),
+      fetchJson('https://api-hc.metatft.com/tft-stat-api/augments_tiers').catch(() => null)
     ]);
 
     const tftSet = compsRaw?.results?.data?.tft_set || 'TFTSet19';
@@ -216,7 +246,7 @@ async function main() {
     for (const [key, cfg] of Object.entries(RANKS)) {
       const statsUrl = `https://api-hc.metatft.com/tft-comps-api/comps_stats?queue=1100&patch=current&days=2&rank=${encodeURIComponent(cfg.query)}&permit_filter_adjustment=true`;
       const statsRaw = await fetchJson(statsUrl).catch(() => null);
-      const bundle = normalizePayload(compsRaw, statsRaw, unitItemsRaw, lookup, cfg.label);
+      const bundle = normalizePayload(compsRaw, statsRaw, unitItemsRaw, augTiersRaw, lookup, cfg.label);
       const outPath = path.join(OUT_DIR, `bundle-${key}.json`);
       await fs.writeFile(outPath, JSON.stringify(bundle), 'utf8');
       if (key === 'diamond') {

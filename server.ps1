@@ -54,7 +54,7 @@ function Fetch-JsonUrl([string]$Url, [int]$TimeoutMs = 15000) {
 function Get-CompactLookup([string]$TftSet, [bool]$ForceRefresh = $false) {
   $safeSet = ($TftSet -replace '[^A-Za-z0-9_]', '')
   if (-not $safeSet) { $safeSet = 'TFTSet19' }
-  $cachePath = Join-Path $CacheDir "lookup_${safeSet}_zh_tw.json"
+  $cachePath = Join-Path $CacheDir "lookup_${safeSet}_zh_tw_v2.json"
   $ttlMinutes = 360
 
   if (-not $ForceRefresh -and (Test-Path $cachePath)) {
@@ -128,6 +128,33 @@ function Get-CompactLookup([string]$TftSet, [bool]$ForceRefresh = $false) {
       }
     }
 
+    $augmentsMap = @{}
+    if ($raw.augments) {
+      foreach ($ag in $raw.augments) {
+        if (-not $ag.apiName) { continue }
+        $cleanDesc = ''
+        if ($ag.desc) {
+          $cleanDesc = ($ag.desc -replace '<[^>]+>', '' -replace '\{[^}]+\}', '' -replace '\r\n', "`n").Trim()
+        }
+        $mTags = @()
+        if ($ag.manual_tags) { $mTags = @($ag.manual_tags) }
+        $roundsArr = @()
+        if ($ag.rounds) { $roundsArr = @($ag.rounds) }
+        $assocArr = @()
+        if ($ag.associatedTraits) { $assocArr = @($ag.associatedTraits) }
+        $augmentsMap[$ag.apiName] = [ordered]@{
+          apiName = $ag.apiName
+          name = if ($ag.name) { $ag.name } else { $ag.apiName }
+          en_name = if ($ag.en_name) { $ag.en_name } else { $ag.name }
+          desc = $cleanDesc
+          rarity = if ($ag.rarity) { $ag.rarity } else { 'Gold' }
+          rounds = $roundsArr
+          tags = $mTags
+          associatedTraits = $assocArr
+        }
+      }
+    }
+
     $compact = [ordered]@{
       set = $safeSet
       patch = if ($raw._metadata -and $raw._metadata.patch) { $raw._metadata.patch } else { 'current' }
@@ -135,6 +162,7 @@ function Get-CompactLookup([string]$TftSet, [bool]$ForceRefresh = $false) {
       units = $unitsMap
       items = $itemsMap
       traits = $traitsMap
+      augments = $augmentsMap
       components = $componentsList
     }
     Write-Utf8File -Path $cachePath -Text ($compact | ConvertTo-Json -Depth 10 -Compress)
@@ -147,7 +175,7 @@ function Get-CompactLookup([string]$TftSet, [bool]$ForceRefresh = $false) {
   }
 }
 
-function Normalize-CompsPayload($CompsDataObj, $StatsObj, $UnitItemsObj, $LookupObj, [string]$Source, [string]$RankLabel, [int]$Days, [string]$Warning = '') {
+function Normalize-CompsPayload($CompsDataObj, $StatsObj, $UnitItemsObj, $AugmentTiersObj, $LookupObj, [string]$Source, [string]$RankLabel, [int]$Days, [string]$Warning = '') {
   $dataNode = $CompsDataObj.results.data
   $tftSet = if ($dataNode.tft_set) { $dataNode.tft_set } elseif ($CompsDataObj.tft_set) { $CompsDataObj.tft_set } else { 'TFTSet19' }
 
@@ -333,6 +361,28 @@ function Normalize-CompsPayload($CompsDataObj, $StatsObj, $UnitItemsObj, $Lookup
     }
   }
 
+  # Compact augmentTiers structure
+  $augTiersOut = [ordered]@{
+    updated = $null
+    author = 'MetaTFT'
+    tiers = [ordered]@{ S = @(); A = @(); B = @(); C = @(); D = @() }
+  }
+  if ($AugmentTiersObj -and $AugmentTiersObj.content -and $AugmentTiersObj.content.content -and $AugmentTiersObj.content.content.tierList) {
+    $augTiersOut.updated = $AugmentTiersObj.updated
+    if ($AugmentTiersObj.content.author -and $AugmentTiersObj.content.author.gameName) {
+      $augTiersOut.author = $AugmentTiersObj.content.author.gameName
+    }
+    foreach ($row in $AugmentTiersObj.content.content.tierList) {
+      $lbl = [string]$row.label
+      if (-not $lbl) { continue }
+      $ids = @()
+      if ($row.content) {
+        $ids = @($row.content | Where-Object { $_.id } | ForEach-Object { $_.id })
+      }
+      $augTiersOut.tiers[$lbl] = $ids
+    }
+  }
+
   return [ordered]@{
     meta = [ordered]@{
       source = $Source
@@ -347,6 +397,7 @@ function Normalize-CompsPayload($CompsDataObj, $StatsObj, $UnitItemsObj, $Lookup
     }
     comps = $compsList
     unitItems = $unitItemsMap
+    augmentTiers = $augTiersOut
     lookup = $LookupObj
   }
 }
@@ -402,10 +453,17 @@ function Get-BundleJson([string]$RankKey = 'diamond', [int]$Days = 2, [bool]$For
       $unitItemsRaw = $null
     }
 
+    $augTiersRaw = $null
+    try {
+      $augTiersRaw = Fetch-JsonUrl -Url 'https://api-hc.metatft.com/tft-stat-api/augments_tiers' -TimeoutMs 12000 | ConvertFrom-Json
+    } catch {
+      $augTiersRaw = $null
+    }
+
     $tftSet = if ($compsRaw.results.data.tft_set) { $compsRaw.results.data.tft_set } else { 'TFTSet19' }
     $lookup = Get-CompactLookup -TftSet $tftSet -ForceRefresh:$false
 
-    $bundle = Normalize-CompsPayload -CompsDataObj $compsRaw -StatsObj $statsRaw -UnitItemsObj $unitItemsRaw -LookupObj $lookup -Source 'live' -RankLabel $rankInfo.label -Days $Days
+    $bundle = Normalize-CompsPayload -CompsDataObj $compsRaw -StatsObj $statsRaw -UnitItemsObj $unitItemsRaw -AugmentTiersObj $augTiersRaw -LookupObj $lookup -Source 'live' -RankLabel $rankInfo.label -Days $Days
     $json = $bundle | ConvertTo-Json -Depth 12 -Compress
     Write-Utf8File -Path $cachePath -Text $json
     Write-Utf8File -Path $latestCache -Text $json
@@ -577,7 +635,7 @@ try {
               $lookup = (Read-Utf8File $FallbackFile | ConvertFrom-Json).lookup
             }
           }
-          $bundle = Normalize-CompsPayload -CompsDataObj $parsed -StatsObj $null -UnitItemsObj $null -LookupObj $lookup -Source 'imported' -RankLabel '手動匯入 (MetaTFT JSON)' -Days 2
+          $bundle = Normalize-CompsPayload -CompsDataObj $parsed -StatsObj $null -UnitItemsObj $null -AugmentTiersObj $null -LookupObj $lookup -Source 'imported' -RankLabel '手動匯入 (MetaTFT JSON)' -Days 2
           $outJson = $bundle | ConvertTo-Json -Depth 12 -Compress
           Write-Utf8File -Path $ImportedFile -Text $outJson
           Send-TextResponse $res 200 'application/json; charset=utf-8' $outJson
