@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="輕量高速的聯盟戰棋 Meta 陣容、核心裝備與散件合成查詢工具" />
+  <title>TFT Quick Comps — 陣容與裝備極速查詢</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <img src="./icons/icon.svg" alt="TFT Quick" class="brand-logo" />
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1>TFT Quick Comps</h1>
+            <span id="setBadge" class="pill pill-set">Set --</span>
+            <span id="sourceBadge" class="pill pill-loading" title="資料來源狀態">載入中...</span>
+          </div>
+          <div id="metaSubtext" class="brand-sub">極簡高速陣容與裝備查詢</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="主要視圖">
+        <button class="tab-btn active" data-tab="comps" type="button">陣容速查</button>
+        <button class="tab-btn" data-tab="items" type="button">裝備 &amp; 英雄出裝</button>
+      </nav>
+
+      <div class="search-box">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input
+          id="searchInput"
+          type="search"
+          placeholder="搜尋英雄、羈絆、裝備 (中/英/縮寫)...  [/]"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button id="clearSearchBtn" class="icon-btn hidden" type="button" title="清除搜尋 (Esc)">✕</button>
+      </div>
+
+      <div class="header-actions">
+        <select id="rankSelect" class="ctrl-select" title="選擇統計段位">
+          <option value="diamond" selected>鑽石+ (Diamond+)</option>
+          <option value="master">大師+ (Master+)</option>
+          <option value="challenger">菁英 (Challenger)</option>
+          <option value="emerald">翡翠+ (Emerald+)</option>
+          <option value="all">全段位 (All)</option>
+        </select>
+
+        <select id="langSelect" class="ctrl-select" title="顯示語言">
+          <option value="zh" selected>繁中</option>
+          <option value="bi">中英</option>
+          <option value="en">EN</option>
+        </select>
+
+        <button id="refreshBtn" class="action-btn" type="button" title="強制從 MetaTFT 重新同步最新資料">↻ 同步</button>
+        <button id="dataModalBtn" class="action-btn" type="button" title="匯入 / 匯出陣容資料與檢視快取狀態">⇅ 匯入</button>
+        <button id="installPwaBtn" class="action-btn action-btn-gold hidden" type="button" title="安裝成 Windows 獨立桌面視窗 App">＋ 安裝 App</button>
+      </div>
+    </div>
+
+    <div id="warningBanner" class="warning-banner hidden" role="status"></div>
+  </header>
+
+  <main class="main-container">
+    <!-- ==================== COMPS VIEW ==================== -->
+    <section id="compsView" class="view-section">
+      <div class="filter-panel">
+        <div class="filter-row">
+          <div class="filter-group" role="group" aria-label="強度分級篩選">
+            <span class="filter-label">強度</span>
+            <button class="chip active" data-tier="ALL" type="button">全部</button>
+            <button class="chip chip-tier-s" data-tier="S" type="button">S</button>
+            <button class="chip chip-tier-a" data-tier="A" type="button">A</button>
+            <button class="chip chip-tier-b" data-tier="B" type="button">B</button>
+            <button class="chip chip-tier-c" data-tier="C" type="button">C</button>
+            <button class="chip chip-fav" data-tier="FAV" type="button">★ 收藏</button>
+          </div>
+
+          <div class="filter-group" role="group" aria-label="營運節奏篩選">
+            <span class="filter-label">節奏</span>
+            <button class="chip active" data-lev="ALL" type="button">全部</button>
+            <button class="chip" data-lev="Fast 8" type="button">Fast 8</button>
+            <button class="chip" data-lev="Fast 9" type="button">Fast 9</button>
+            <button class="chip" data-lev="Reroll" type="button">賭狗 (Lv5-7)</button>
+            <button class="chip" data-lev="Standard" type="button">Standard</button>
+          </div>
+
+          <div class="filter-group filter-group-right">
+            <label class="filter-label" for="sortSelect">排序</label>
+            <select id="sortSelect" class="ctrl-select ctrl-select-sm">
+              <option value="tier">綜合強度</option>
+              <option value="avg">平均名次 ↑</option>
+              <option value="top4">前四率 ↓</option>
+              <option value="win">吃雞率 ↓</option>
+              <option value="pick">出場率 ↓</option>
+              <option value="match">散件契合度 ↓</option>
+            </select>
+
+            <button id="compactToggleBtn" class="chip" type="button" title="切換精簡小視窗模式">緊湊模式</button>
+          </div>
+        </div>
+
+        <!-- Quick Component Reverse Lookup Bar -->
+        <div class="component-bar">
+          <div class="component-bar-head">
+            <span class="filter-label">手上散件反查</span>
+            <span class="component-hint">左鍵 +1 / 右鍵 -1，自動高亮可合成的核心裝備</span>
+            <div class="component-actions">
+              <label class="toggle-inline">
+                <input id="onlyMatchingComps" type="checkbox" />
+                <span>僅顯示有可合核心裝</span>
+              </label>
+              <button id="clearComponentsBtn" class="link-btn hidden" type="button">清空散件</button>
+            </div>
+          </div>
+          <div id="componentPicker" class="component-picker"></div>
+          <div id="craftableStrip" class="craftable-strip hidden">
+            <span class="craftable-label">目前可合：</span>
+            <div id="craftableIcons" class="craftable-icons"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="results-bar">
+        <span id="resultsCount">載入陣容中...</span>
+        <span class="results-tips">提示：懸停裝備看合成公式，點擊陣容卡片展開完整出裝，按 <code>/</code> 速搜</span>
+      </div>
+
+      <div id="compsList" class="comps-list"></div>
+    </section>
+
+    <!-- ==================== ITEMS & UNITS VIEW ==================== -->
+    <section id="itemsView" class="view-section hidden">
+      <div class="items-layout">
+        <!-- Left: Component & Recipe Matrix -->
+        <div class="panel-card">
+          <div class="panel-head">
+            <h2>散件與裝備合成速查</h2>
+            <span class="panel-sub">點選任一散件查看所有合成裝備與推薦陣容</span>
+          </div>
+          <div id="itemBasePicker" class="item-base-picker"></div>
+          <div id="recipeList" class="recipe-list"></div>
+        </div>
+
+        <!-- Right: Unit BiS & Selected Item Holders -->
+        <div class="panel-card">
+          <div class="panel-head">
+            <h2 id="rightPanelTitle">英雄推薦出裝 (BiS)</h2>
+            <div class="cost-tabs" id="costTabs">
+              <button class="chip active" data-cost="ALL" type="button">全部</button>
+              <button class="chip cost-5" data-cost="5" type="button">5費+</button>
+              <button class="chip cost-4" data-cost="4" type="button">4費</button>
+              <button class="chip cost-3" data-cost="3" type="button">3費</button>
+              <button class="chip cost-2" data-cost="2" type="button">2費</button>
+              <button class="chip cost-1" data-cost="1" type="button">1費</button>
+            </div>
+          </div>
+
+          <div id="selectedItemInsight" class="selected-item-insight hidden"></div>
+          <div id="unitRosterGrid" class="unit-roster-grid"></div>
+          <div id="unitDetailCard" class="unit-detail-card"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Global Floating Tooltip -->
+  <div id="tooltip" class="tooltip hidden" role="tooltip"></div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <!-- Import / Export / Cache Modal -->
+  <div id="dataModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modalTitle">資料來源、備份與手動匯入</h3>
+        <button id="closeModalBtn" class="icon-btn" type="button" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="modalStatusBox" class="status-box"></div>
+
+        <div class="modal-section">
+          <h4>匯出目前資料快照</h4>
+          <p class="muted">將目前載入的陣容與中英文對照表匯出成單一 JSON 檔，供離線保存或分享。</p>
+          <div class="btn-row">
+            <button id="exportJsonBtn" class="action-btn" type="button">⬇ 下載 JSON 備份</button>
+            <button id="revertLiveBtn" class="action-btn hidden" type="button">↺ 清除手動匯入並恢復即時同步</button>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <h4>手動匯入 JSON（MetaTFT 原始資料或備份檔）</h4>
+          <p class="muted">
+            若 MetaTFT API 偶發受限，你可以從檔案匯入備份，或在瀏覽器開啟
+            <a href="https://api-hc.metatft.com/tft-comps-api/comps_data" target="_blank" rel="noopener">MetaTFT comps_data</a>
+            複製內容貼於下方匯入：
+          </p>
+          <div class="btn-row">
+            <label class="action-btn file-label">
+              📂 選擇 JSON 檔案
+              <input id="importFileInput" type="file" accept=".json,application/json" hidden />
+            </label>
+          </div>
+          <textarea id="importTextarea" class="import-textarea" rows="6" placeholder="在此貼上 JSON 內容..."></textarea>
+          <div id="importError" class="error-text hidden"></div>
+          <div class="btn-row">
+            <button id="importSubmitBtn" class="action-btn action-btn-gold" type="button">✓ 確認匯入並套用</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/app.js" defer></script>
+</body>
+</html>
