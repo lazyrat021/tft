@@ -3,10 +3,11 @@ import path from 'node:path';
 
 const OUT_DIR = path.resolve('public/data');
 const RANKS = {
+  platinum:   { query: 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM', label: '白金+ (Platinum+)' },
+  emerald:    { query: 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER', label: '翡翠+ (Emerald+)' },
   diamond:    { query: 'CHALLENGER,DIAMOND,GRANDMASTER,MASTER', label: '鑽石+ (Diamond+)' },
   master:     { query: 'CHALLENGER,GRANDMASTER,MASTER', label: '大師+ (Master+)' },
   challenger: { query: 'CHALLENGER', label: '菁英 (Challenger)' },
-  emerald:    { query: 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER', label: '翡翠+ (Emerald+)' },
   all:        { query: 'BRONZE,CHALLENGER,DIAMOND,EMERALD,GOLD,GRANDMASTER,IRON,MASTER,PLATINUM,SILVER', label: '全段位 (All)' }
 };
 
@@ -164,16 +165,18 @@ function normalizePayload(compsRaw, statsRaw, unitItemsRaw, augTiersRaw, lookup,
     }));
 
     const nameParts = (c.name || []).map((np) => ({ name: np.name, type: np.type }));
+    const isConditional = /HeroAugment/i.test(c.name_string || '') || pick < 0.06;
     const score = Math.round(((4.5 - avg) + Math.min(pick, 1.2) * 0.18) * 1000) / 1000;
     let tier = 'C';
-    if (avg <= 4.33 && count >= 100) tier = 'S';
-    else if (avg <= 4.52 && count >= 60) tier = 'A';
-    else if (avg <= 4.72) tier = 'B';
+    if (avg <= 4.24 && pick >= 0.10) tier = 'S';
+    else if (avg <= 4.44 && pick >= 0.05) tier = 'A';
+    else if (avg <= 4.66) tier = 'B';
 
     comps.push({
       id: cid,
       nameParts,
       nameString: c.name_string || '',
+      isConditional,
       units,
       stars,
       traits,
@@ -215,7 +218,7 @@ function normalizePayload(compsRaw, statsRaw, unitItemsRaw, augTiersRaw, lookup,
       warning: '',
       tftSet,
       rank: rankLabel,
-      days: 2,
+      days: 3,
       totalGames,
       compCount: comps.length,
       fetchedAt: new Date().toISOString(),
@@ -244,12 +247,12 @@ async function main() {
     const lookup = compactLookup(lookupRaw, safeSet);
 
     for (const [key, cfg] of Object.entries(RANKS)) {
-      const statsUrl = `https://api-hc.metatft.com/tft-comps-api/comps_stats?queue=1100&patch=current&days=2&rank=${encodeURIComponent(cfg.query)}&permit_filter_adjustment=true`;
+      const statsUrl = `https://api-hc.metatft.com/tft-comps-api/comps_stats?queue=1100&patch=current&days=3&rank=${encodeURIComponent(cfg.query)}&permit_filter_adjustment=true`;
       const statsRaw = await fetchJson(statsUrl).catch(() => null);
       const bundle = normalizePayload(compsRaw, statsRaw, unitItemsRaw, augTiersRaw, lookup, cfg.label);
       const outPath = path.join(OUT_DIR, `bundle-${key}.json`);
       await fs.writeFile(outPath, JSON.stringify(bundle), 'utf8');
-      if (key === 'diamond') {
+      if (key === 'platinum') {
         await fs.writeFile(path.join(OUT_DIR, 'fallback-bundle.json'), JSON.stringify(bundle), 'utf8');
       }
       console.log(`  Wrote ${path.basename(outPath)} (${bundle.comps.length} comps)`);

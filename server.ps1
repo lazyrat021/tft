@@ -307,18 +307,20 @@ function Normalize-CompsPayload($CompsDataObj, $StatsObj, $UnitItemsObj, $Augmen
       }
     }
 
-    # Tier heuristic based on avg placement & sample size
+    # Tier heuristic aligned with MetaTFT (S<=4.24, A<=4.44, B<=4.66)
+    $isCond = ($c.name_string -match 'HeroAugment') -or ($pick -lt 0.06)
     $score = (4.5 - $avg) + ([Math]::Min($pick, 1.2) * 0.18)
     $tier = 'C'
-    if ($avg -le 4.33 -and $count -ge 100) { $tier = 'S' }
-    elseif ($avg -le 4.52 -and $count -ge 60) { $tier = 'A' }
-    elseif ($avg -le 4.72) { $tier = 'B' }
+    if ($avg -le 4.24 -and $pick -ge 0.10) { $tier = 'S' }
+    elseif ($avg -le 4.44 -and $pick -ge 0.05) { $tier = 'A' }
+    elseif ($avg -le 4.66) { $tier = 'B' }
     else { $tier = 'C' }
 
     $compsList += [ordered]@{
       id = $cid
       nameParts = $nameParts
       nameString = $c.name_string
+      isConditional = $isCond
       units = $units
       stars = $starUnits
       traits = $traits
@@ -404,16 +406,17 @@ function Normalize-CompsPayload($CompsDataObj, $StatsObj, $UnitItemsObj, $Augmen
 
 function Get-SafeRankParam([string]$RankKey) {
   switch ($RankKey) {
+    'platinum'   { return @{ key = 'platinum';   query = 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM'; label = '白金+ (Platinum+)' } }
     'challenger' { return @{ key = 'challenger'; query = 'CHALLENGER'; label = '菁英 (Challenger)' } }
     'master'     { return @{ key = 'master';     query = 'CHALLENGER,GRANDMASTER,MASTER'; label = '大師+ (Master+)' } }
     'diamond'    { return @{ key = 'diamond';    query = 'CHALLENGER,DIAMOND,GRANDMASTER,MASTER'; label = '鑽石+ (Diamond+)' } }
     'emerald'    { return @{ key = 'emerald';    query = 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER'; label = '翡翠+ (Emerald+)' } }
     'all'        { return @{ key = 'all';        query = 'BRONZE,CHALLENGER,DIAMOND,EMERALD,GOLD,GRANDMASTER,IRON,MASTER,PLATINUM,SILVER'; label = '全段位 (All)' } }
-    default      { return @{ key = 'diamond';    query = 'CHALLENGER,DIAMOND,GRANDMASTER,MASTER'; label = '鑽石+ (Diamond+)' } }
+    default      { return @{ key = 'platinum';   query = 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM'; label = '白金+ (Platinum+)' } }
   }
 }
 
-function Get-BundleJson([string]$RankKey = 'diamond', [int]$Days = 2, [bool]$Force = $false) {
+function Get-BundleJson([string]$RankKey = 'platinum', [int]$Days = 3, [bool]$Force = $false) {
   if ($Days -lt 1 -or $Days -gt 14) { $Days = 2 }
   $rankInfo = Get-SafeRankParam $RankKey
   $cacheKey = "bundle_$($rankInfo.key)_d${Days}.json"
@@ -486,7 +489,7 @@ function Get-BundleJson([string]$RankKey = 'diamond', [int]$Days = 2, [bool]$For
 
 if ($GenerateFallback) {
   Write-Host "Fetching live bundle to build offline fallback snapshot..." -ForegroundColor Cyan
-  $json = Get-BundleJson -RankKey 'diamond' -Days 2 -Force:$true
+  $json = Get-BundleJson -RankKey 'platinum' -Days 3 -Force:$true
   $obj = $json | ConvertFrom-Json
   $obj.meta.source = 'offline-fallback'
   $obj.meta.warning = ''
@@ -598,8 +601,8 @@ try {
 
       if ($path -eq '/api/bundle' -and $method -eq 'GET') {
         $rank = $req.QueryString['rank']
-        if (-not $rank) { $rank = 'diamond' }
-        $days = 2
+        if (-not $rank) { $rank = 'platinum' }
+        $days = 3
         if ($req.QueryString['days']) { [void][int]::TryParse($req.QueryString['days'], [ref]$days) }
         $force = ($req.QueryString['force'] -eq '1' -or $req.QueryString['force'] -eq 'true')
         if ($force -and (Test-Path $ImportedFile)) {

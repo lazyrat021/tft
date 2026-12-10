@@ -1,13 +1,13 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v1.2.0';
+  const APP_VERSION = 'v1.3.0';
   const CDN_BASE = 'https://cdn.metatft.com/file/metatft';
   const STORAGE_FAVS = 'tft_quick_favs_v1';
-  const STORAGE_PREFS = 'tft_quick_prefs_v1';
+  const STORAGE_PREFS = 'tft_quick_prefs_v2';
   const STORAGE_IMPORTED = 'tft_quick_imported_v1';
   const STORAGE_LOOKUP_PREFIX = 'tft_quick_lookup_v2_';
-  const STORAGE_BUNDLE_PREFIX = 'tft_quick_bundle_v2_';
+  const STORAGE_BUNDLE_PREFIX = 'tft_quick_bundle_v3_';
 
   const AUGMENT_TAG_LABELS = {
     combat: '戰鬥',
@@ -28,10 +28,11 @@
   const AUG_TIER_ORDER = { S: 0, A: 1, B: 2, C: 3, D: 4 };
 
   const RANK_CONFIG = {
-    challenger: { query: 'CHALLENGER', label: '菁英 (Challenger)' },
-    master:     { query: 'CHALLENGER,GRANDMASTER,MASTER', label: '大師+ (Master+)' },
-    diamond:    { query: 'CHALLENGER,DIAMOND,GRANDMASTER,MASTER', label: '鑽石+ (Diamond+)' },
+    platinum:   { query: 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER,PLATINUM', label: '白金+ (Platinum+)' },
     emerald:    { query: 'CHALLENGER,DIAMOND,EMERALD,GRANDMASTER,MASTER', label: '翡翠+ (Emerald+)' },
+    diamond:    { query: 'CHALLENGER,DIAMOND,GRANDMASTER,MASTER', label: '鑽石+ (Diamond+)' },
+    master:     { query: 'CHALLENGER,GRANDMASTER,MASTER', label: '大師+ (Master+)' },
+    challenger: { query: 'CHALLENGER', label: '菁英 (Challenger)' },
     all:        { query: 'BRONZE,CHALLENGER,DIAMOND,EMERALD,GOLD,GRANDMASTER,IRON,MASTER,PLATINUM,SILVER', label: '全段位 (All)' }
   };
 
@@ -118,12 +119,14 @@
     bundle: null,
     tab: 'comps',
     search: '',
-    rank: 'diamond',
+    rank: 'platinum',
+    days: 3,
     lang: 'zh',
     tier: 'ALL',
     levelling: 'ALL',
-    sort: 'tier',
-    prevSortBeforeMatch: 'tier',
+    sort: 'avg',
+    prevSortBeforeMatch: 'avg',
+    hideConditional: false,
     compact: false,
     onlyMatching: false,
     expandedIds: new Set(),
@@ -159,14 +162,19 @@
     } catch {}
     try {
       const p = JSON.parse(localStorage.getItem(STORAGE_PREFS) || '{}');
-      if (p.rank) state.rank = p.rank;
+      if (p.rank && RANK_CONFIG[p.rank]) state.rank = p.rank;
+      if (p.days) state.days = Number(p.days) || 3;
       if (p.lang) state.lang = p.lang;
       if (typeof p.compact === 'boolean') state.compact = p.compact;
+      if (typeof p.hideConditional === 'boolean') state.hideConditional = p.hideConditional;
     } catch {}
     $('rankSelect').value = state.rank;
+    $('daysSelect').value = String(state.days);
     $('langSelect').value = state.lang;
+    $('sortSelect').value = state.sort;
     document.body.classList.toggle('compact-mode', state.compact);
     $('compactToggleBtn').classList.toggle('active', state.compact);
+    $('conditionalToggleBtn').classList.toggle('active', state.hideConditional);
   }
 
   function savePrefs() {
@@ -174,8 +182,10 @@
       localStorage.setItem(STORAGE_FAVS, JSON.stringify([...state.favorites]));
       localStorage.setItem(STORAGE_PREFS, JSON.stringify({
         rank: state.rank,
+        days: state.days,
         lang: state.lang,
-        compact: state.compact
+        compact: state.compact,
+        hideConditional: state.hideConditional
       }));
     } catch {}
   }
@@ -672,16 +682,18 @@
       }));
 
       const nameParts = (c.name || []).map((np) => ({ name: np.name, type: np.type }));
+      const isConditional = /HeroAugment/i.test(c.name_string || '') || pick < 0.06;
       const score = Math.round(((4.5 - avg) + Math.min(pick, 1.2) * 0.18) * 1000) / 1000;
       let tier = 'C';
-      if (avg <= 4.33 && count >= 100) tier = 'S';
-      else if (avg <= 4.52 && count >= 60) tier = 'A';
-      else if (avg <= 4.72) tier = 'B';
+      if (avg <= 4.24 && pick >= 0.10) tier = 'S';
+      else if (avg <= 4.44 && pick >= 0.05) tier = 'A';
+      else if (avg <= 4.66) tier = 'B';
 
       comps.push({
         id: cid,
         nameParts,
         nameString: c.name_string || '',
+        isConditional,
         units,
         stars,
         traits,
@@ -738,9 +750,9 @@
     };
   }
 
-  async function fetchDirectFromMetaTFT(rankKey, force = false) {
-    const rankCfg = RANK_CONFIG[rankKey] || RANK_CONFIG.diamond;
-    const cacheKey = `${STORAGE_BUNDLE_PREFIX}${rankKey}`;
+  async function fetchDirectFromMetaTFT(rankKey, days = 3, force = false) {
+    const rankCfg = RANK_CONFIG[rankKey] || RANK_CONFIG.platinum;
+    const cacheKey = `${STORAGE_BUNDLE_PREFIX}${rankKey}_d${days}`;
 
     if (!force) {
       try {
@@ -752,7 +764,7 @@
       } catch {}
     }
 
-    const statsUrl = `https://api-hc.metatft.com/tft-comps-api/comps_stats?queue=1100&patch=current&days=2&rank=${encodeURIComponent(rankCfg.query)}&permit_filter_adjustment=true`;
+    const statsUrl = `https://api-hc.metatft.com/tft-comps-api/comps_stats?queue=1100&patch=current&days=${days}&rank=${encodeURIComponent(rankCfg.query)}&permit_filter_adjustment=true`;
     const [compsRes, statsRes, unitItemsRes, augTiersRes] = await Promise.all([
       fetch('https://api-hc.metatft.com/tft-comps-api/comps_data'),
       fetch(statsUrl).catch(() => null),
@@ -768,7 +780,7 @@
 
     const tftSet = compsRaw?.results?.data?.tft_set || 'TFTSet19';
     const lookup = await fetchDirectLookup(tftSet, false);
-    const bundle = normalizeDirectPayload(compsRaw, statsRaw, unitItemsRaw, augTiersRaw, lookup, 'live', rankCfg.label, 2);
+    const bundle = normalizeDirectPayload(compsRaw, statsRaw, unitItemsRaw, augTiersRaw, lookup, 'live', rankCfg.label, days);
 
     try {
       localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: bundle }));
@@ -809,7 +821,7 @@
       try {
         const qs = new URLSearchParams({
           rank: state.rank,
-          days: '2',
+          days: String(state.days),
           force: force ? '1' : '0'
         });
         const resp = await fetch(`./api/bundle?${qs.toString()}`);
@@ -822,7 +834,7 @@
     // 3. Browser direct live sync from MetaTFT (works directly on GitHub Pages with no localhost!)
     if (!data) {
       try {
-        data = await fetchDirectFromMetaTFT(state.rank, force);
+        data = await fetchDirectFromMetaTFT(state.rank, state.days, force);
       } catch (directErr) {
         // 4. Static pre-built snapshot fallback (kept fresh by GitHub Actions)
         const candidates = [`./data/bundle-${state.rank}.json`, './data/fallback-bundle.json'];
@@ -1066,6 +1078,11 @@
       if (state.tier === 'FAV' && !state.favorites.has(c.id)) return false;
       if (state.tier !== 'ALL' && state.tier !== 'FAV' && c.stats?.tier !== state.tier) return false;
 
+      if (state.hideConditional) {
+        const isCond = c.isConditional || /HeroAugment/i.test(c.nameString || '') || (c.stats?.pick || 0) < 0.06;
+        if (isCond) return false;
+      }
+
       if (state.levelling !== 'ALL') {
         const lv = (c.levelling || '').toLowerCase();
         if (state.levelling === 'Reroll') {
@@ -1205,7 +1222,8 @@
       const avgStr = Number(s.avg || 0).toFixed(2);
       const top4Str = `${((s.top4 || 0) * 100).toFixed(1)}%`;
       const winStr = `${((s.win || 0) * 100).toFixed(1)}%`;
-      const pickStr = `${((s.pick || 0) * 100).toFixed(2)}%`;
+      const pickStr = Number(s.pick || 0).toFixed(2);
+      const isCond = comp.isConditional || /HeroAugment/i.test(comp.nameString || '');
 
       const coreBadgeHtml = fit.coreMatched > 0
         ? `<span class="tag tag-match">核心裝 ${fit.coreMatched}/${fit.coreTotal}</span>`
@@ -1224,6 +1242,7 @@
                 ${title.secondary ? `<div class="comp-subtitle">${esc(title.secondary)}</div>` : ''}
                 <div class="comp-tags">
                   <span class="tag ${lev.cls}">${esc(lev.label)}</span>
+                  ${isCond ? '<span class="tag" title="英雄強化或低選用率情境陣容">情境</span>' : ''}
                   ${emblemBadgeHtml}
                   ${coreBadgeHtml}
                 </div>
@@ -1247,11 +1266,11 @@
                 </div>
                 <div class="stat-cell stat-secondary">
                   <span class="stat-val">${winStr}</span>
-                  <span class="stat-lbl">吃雞率</span>
+                  <span class="stat-lbl">勝率</span>
                 </div>
-                <div class="stat-cell stat-secondary">
+                <div class="stat-cell stat-secondary" title="平均每局出現人數（與 MetaTFT 選用率一致）">
                   <span class="stat-val">${pickStr}</span>
-                  <span class="stat-lbl">出場率</span>
+                  <span class="stat-lbl">選用率</span>
                 </div>
               </div>
               <div class="card-controls">
@@ -2029,11 +2048,24 @@
       }
     });
 
-    // Rank & Language & Sort
+    // Rank, Days, Language, Sort & Conditional toggle
     $('rankSelect').addEventListener('change', (e) => {
       state.rank = e.target.value;
       savePrefs();
       loadBundle({ force: false });
+    });
+
+    $('daysSelect').addEventListener('change', (e) => {
+      state.days = Number(e.target.value) || 3;
+      savePrefs();
+      loadBundle({ force: false });
+    });
+
+    $('conditionalToggleBtn').addEventListener('click', () => {
+      state.hideConditional = !state.hideConditional;
+      $('conditionalToggleBtn').classList.toggle('active', state.hideConditional);
+      savePrefs();
+      renderComps();
     });
 
     $('langSelect').addEventListener('change', (e) => {

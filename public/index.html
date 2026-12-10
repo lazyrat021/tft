@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./css/styles.css?v=1.2.0" />
+  <link rel="stylesheet" href="./css/styles.css?v=1.3.0" />
 </head>
 <body>
   <header class="topbar">
@@ -19,7 +19,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1>TFT Quick Comps</h1>
-            <span id="appVersionBadge" class="pill pill-ver" title="目前 App 版本">v1.2.0</span>
+            <span id="appVersionBadge" class="pill pill-ver" title="目前 App 版本">v1.3.0</span>
             <span id="setBadge" class="pill pill-set">Set --</span>
             <span id="sourceBadge" class="pill pill-loading" title="資料來源狀態">載入中...</span>
           </div>
@@ -46,12 +46,19 @@
       </div>
 
       <div class="header-actions">
-        <select id="rankSelect" class="ctrl-select" title="選擇統計段位">
-          <option value="diamond" selected>鑽石+ (Diamond+)</option>
+        <select id="rankSelect" class="ctrl-select" title="選擇統計段位（預設白金+，與 MetaTFT 一致）">
+          <option value="platinum" selected>白金+ (Platinum+)</option>
+          <option value="emerald">翡翠+ (Emerald+)</option>
+          <option value="diamond">鑽石+ (Diamond+)</option>
           <option value="master">大師+ (Master+)</option>
           <option value="challenger">菁英 (Challenger)</option>
-          <option value="emerald">翡翠+ (Emerald+)</option>
           <option value="all">全段位 (All)</option>
+        </select>
+
+        <select id="daysSelect" class="ctrl-select" title="選擇統計天數（預設過去 3 天，與 MetaTFT 一致）">
+          <option value="3" selected>過去 3 天</option>
+          <option value="2">過去 2 天</option>
+          <option value="7">過去 7 天</option>
         </select>
 
         <select id="langSelect" class="ctrl-select" title="顯示語言">
@@ -96,14 +103,15 @@
           <div class="filter-group filter-group-right">
             <label class="filter-label" for="sortSelect">排序</label>
             <select id="sortSelect" class="ctrl-select ctrl-select-sm">
+              <option value="avg" selected>平均名次 ↑ (MetaTFT)</option>
               <option value="tier">綜合強度</option>
-              <option value="avg">平均名次 ↑</option>
               <option value="top4">前四率 ↓</option>
               <option value="win">吃雞率 ↓</option>
-              <option value="pick">出場率 ↓</option>
+              <option value="pick">選用率 ↓</option>
               <option value="match">裝備/特性契合度 ↓</option>
             </select>
 
+            <button id="conditionalToggleBtn" class="chip" type="button" title="隱藏/顯示英雄強化等低選用率情境陣容">隱藏情境</button>
             <button id="compactToggleBtn" class="chip" type="button" title="切換精簡小視窗模式">緊湊模式</button>
           </div>
         </div>
@@ -324,6 +332,6 @@
     </div>
   </div>
 
-  <script src="./js/app.js?v=1.2.0" defer></script>
+  <script src="./js/app.js?v=1.3.0" defer></script>
 </body>
 </html>
